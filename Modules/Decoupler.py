@@ -337,56 +337,6 @@ def tf_enrichment(
     # make TF activity file for cellphonedb
     make_tffile(module_dir, score, celltype_key, active_tfs_file_name, organism)
 
-    # generate pseudobulk adata for DE analysis
-    logger.info("Generating pseudobulk AnnData...")
-    try:
-        psbulk = dc.pp.pseudobulk(
-            adata,
-            sample_col=sample_key,
-            groups_col=celltype_key,
-            layer="counts",
-            mode="sum",
-        )
-
-        #  calculate the exact total counts per pseudobulk sample
-        psbulk.obs["manual_total_counts"] = np.array(psbulk.X.sum(axis=1)).flatten()
-
-        # 3. calculate the exact number of cells using the original adata
-        cell_counts_dict = (
-            adata.obs.groupby([sample_key, celltype_key]).size().to_dict()
-        )
-
-        psbulk_n_cells = []
-        for _, row in psbulk.obs.iterrows():
-            # Get the exact sample and cell type for this pseudobulk row
-            s_val = row[sample_key]
-            c_val = row[celltype_key]
-            psbulk_n_cells.append(cell_counts_dict.get((s_val, c_val), 0))
-
-        psbulk.obs["manual_n_cells"] = psbulk_n_cells
-
-        # Apply the threshold
-        valid_mask = (psbulk.obs["manual_n_cells"] >= 10) & (
-            psbulk.obs["manual_total_counts"] >= 1000
-        )
-        psbulk = psbulk[valid_mask].copy()
-
-        # Filter unexpressed genes
-        try:
-            dc.pp.filter_by_prop(psbulk, min_prop=0.2, min_smpls=2)
-        except AttributeError:
-            # Fallback if Decoupler version is too old for filter_by_prop
-            sc.pp.filter_genes(psbulk, min_cells=2)
-
-        psbulk_path = module_dir / "pseudobulk.h5ad"
-        psbulk.write_h5ad(psbulk_path)
-        logger.info(
-            f"Pseudobulk data saved to {psbulk_path} ({psbulk.n_obs} valid pseudobulk samples remaining)"
-        )
-
-    except Exception as e:
-        logger.error(f"Failed to generate pseudobulk data: {e}")
-
     # save adata
     out_path = module_dir / "tf_activity_scores.h5ad"
     score.write_h5ad(out_path)

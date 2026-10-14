@@ -828,6 +828,52 @@ def run_dimension_reduction(
     # Reset global figdir
     sc.settings.figdir = module_dir
 
+    # --- GENERATE SPATIAL MICROENVIRONMENTS ---
+    # Crucial for Web Tool and CellPhoneDB downstream mapping
+    logger.info("Generating global spatial microenvironments for downstream modules...")
+    microenv_key = "spatial_microenvironment"
+    microenv_nghbr_key = "spatial_neighbors"
+    
+    lib_key = scviva_sample_key if (scviva_sample_key and scviva_sample_key in adata.obs.columns) else None
+    if not lib_key and "_scviva_dummy_sample" in adata.obs.columns:
+        lib_key = "_scviva_dummy_sample"
+        
+    try:
+        if "niche_composition" in adata.obsm:
+            logger.info("Using 'niche_composition' for spatial microenvironments...")
+            sc.pp.neighbors(
+                adata,
+                use_rep="niche_composition",
+                n_neighbors=30,
+                key_added=microenv_nghbr_key,
+            )
+        else:
+            logger.info("Using physical spatial coordinates for spatial microenvironments...")
+            if not lib_key:
+                adata.obs["_temp_lib"] = "1"
+                lib_key = "_temp_lib"
+            sq.gr.spatial_neighbors(
+                adata,
+                coord_type="generic",
+                n_neighs=30,
+                spatial_key=spatial_key,
+                library_key=lib_key,
+            )
+            if "_temp_lib" in adata.obs:
+                del adata.obs["_temp_lib"]
+
+        sc.tl.leiden(
+            adata,
+            resolution=0.5,
+            neighbors_key=microenv_nghbr_key,
+            key_added=microenv_key,
+            flavor="igraph"
+        )
+        logger.info(f"Successfully generated {adata.obs[microenv_key].nunique()} global spatial microenvironments.")
+    except Exception as e:
+        logger.warning(f"Failed to generate global spatial microenvironments: {e}")
+        adata.obs[microenv_key] = "Unknown"
+
     # Cleanup temporary pre-clustering columns used for scVIVA to keep adata clean
     if "pre_scviva_labels" in adata.obs:
         del adata.obs["pre_scviva_labels"]

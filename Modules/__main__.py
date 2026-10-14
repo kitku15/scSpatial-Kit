@@ -185,6 +185,7 @@ if __name__ == "__main__":
             "1b_",
             "2_",
             "3_",
+            "3b_",
             "4_",
             "5_",
             "6_",
@@ -194,6 +195,7 @@ if __name__ == "__main__":
             "8c_",
             "9_",
             "9b_",
+            "9c_",
             "10_",
         }
 
@@ -337,6 +339,9 @@ if __name__ == "__main__":
 
                     module_2_name, module_2_dir = get_module(2)
                     dr_settings = settings["modules"]["DimensionReduction"]
+                    
+                    with open(module_2_dir / "parameters.json", "w") as f:
+                        json.dump(dr_settings, f, indent=4, default=str)
 
                     input_file = resolver.get_adata_for_module("2")
                     run_dimension_reduction(
@@ -389,6 +394,9 @@ if __name__ == "__main__":
                     module_3_name, module_3_dir = get_module(3)
                     anno_settings = settings["modules"]["Annotate"]
 
+                    with open(module_3_dir / "parameters.json", "w") as f:
+                        json.dump(anno_settings, f, indent=4, default=str)
+
                     input_file = resolver.get_adata_for_module("3")
                     run_annotate(
                         datatype=data_type,
@@ -415,6 +423,27 @@ if __name__ == "__main__":
                         ),
                         plot=anno_settings.get("plot", True),
                         de_params=anno_settings.get("DE_params", {}),
+                    )
+
+            # MODULE 3B: Pseudobulk Generation
+            if any(m.startswith("3b_") for m in modules_to_run):
+                with tracker.measure("Module 3b: Pseudobulk Generation"):
+                    logger.info("Running Pseudobulk Generation...")
+                    _, module_3b_dir = get_module("3b")
+                    pb_settings = settings["modules"].get("Pseudobulk", {})
+                    input_file = resolver.get_adata_for_module("3b")
+                    
+                    hashed_mod3b_dir = create_hashed_outdir(module_3b_dir, pb_settings)
+
+                    from Pseudobulk import generate_pseudobulk
+                    generate_pseudobulk(
+                        module_dir=hashed_mod3b_dir,
+                        input_adata_path=input_file,
+                        sample_key=sample_key,
+                        groupby_key=pb_settings.get("groupby_key", "leidenpca_n15_r1.0"),
+                        min_cells=pb_settings.get("min_cells", 10),
+                        min_counts=pb_settings.get("min_counts", 1000),
+                        min_prop=pb_settings.get("min_prop", 0.2)
                     )
 
             # MODULE 4: View Images
@@ -800,6 +829,10 @@ if __name__ == "__main__":
                     _, module_7_dir = get_module(7)
                     _, module_5_dir = get_module(5)
                     decoupler_settings = settings["modules"]["Decoupler"]
+                    
+                    with open(module_7_dir / "parameters.json", "w") as f:
+                        json.dump(decoupler_settings, f, indent=4, default=str)
+                        
                     organism = decoupler_settings.get("organism", None)
                     grn = decoupler_settings.get("grn", None)
                     dorothea_levels = decoupler_settings.get("dorothea_levels", None)
@@ -884,9 +917,12 @@ if __name__ == "__main__":
                 with tracker.measure("Module 8b: LIANA+ Single-Cell CCC"):
                     logger.info("Running LIANA+ Spatial CCC...")
                     input_file = resolver.get_adata_for_module("8b")
+                    hashed_mod8b_dir = create_hashed_outdir(
+                        module_8b_dir, liana_settings
+                    )
 
                     run_liana_pipeline(
-                        module_dir=module_8b_dir,
+                        module_dir=hashed_mod8b_dir,
                         input_adata_path=input_file,
                         tf_adata_path=tf_file,
                         spatial_key=spatial_key,
@@ -898,7 +934,6 @@ if __name__ == "__main__":
             if any(m.startswith("8c_") for m in modules_to_run):
                 _, module_8c_dir = get_module("8c")
                 _, module_5_dir = get_module(5)
-                _, module_7_dir = get_module(7)
 
                 liana_causal_settings = settings["modules"].get("LIANA_Causal", {})
 
@@ -907,7 +942,15 @@ if __name__ == "__main__":
                 ):
                     logger.info("Running LIANA+ Condition-Specific Causal Inference...")
                     input_file = resolver.get_adata_for_module("8c")
-                    pseudobulk_file = module_7_dir / "pseudobulk.h5ad"
+                    
+                    try:
+                        _, module_3b_dir = get_module("3b")
+                        pb_hash = generate_run_id(settings["modules"].get("Pseudobulk", {}))
+                        pseudobulk_file = module_3b_dir / pb_hash / "pseudobulk.h5ad"
+                    except ValueError:
+                        logger.error("Module 3b_Pseudobulk must be present in config to run 8c.")
+                        sys.exit(1)
+                        
                     hashed_mod8c_dir = create_hashed_outdir(
                         module_8c_dir, liana_causal_settings
                     )
@@ -921,16 +964,23 @@ if __name__ == "__main__":
 
             if any(m.startswith("9_") for m in modules_to_run):
                 _, module_9_dir = get_module(9)
-                _, module_7_dir = get_module(7)
                 DEAnalysis_settings = settings["modules"]["DEAnalysis"]
 
                 with tracker.measure("Module 9: Pydeseq2 Pseudobulk Analysis"):
                     hashed_mod9_dir = create_hashed_outdir(
                         module_9_dir, DEAnalysis_settings
                     )
+                    
+                    try:
+                        _, module_3b_dir = get_module("3b")
+                        pb_hash = generate_run_id(settings["modules"].get("Pseudobulk", {}))
+                        pseudobulk_file = module_3b_dir / pb_hash / "pseudobulk.h5ad"
+                    except ValueError:
+                        logger.error("Module 3b_Pseudobulk must be present in config to run 9.")
+                        sys.exit(1)
 
                     targeted_pairwise_DE(
-                        pseudobulk_adata_path=f"{module_7_dir}/pseudobulk.h5ad",
+                        pseudobulk_adata_path=pseudobulk_file,
                         celltype_col=DEAnalysis_settings.get("celltype_col", None),
                         treatment_col=DEAnalysis_settings.get("treatment_col", None),
                         comparisons=DEAnalysis_settings.get("comparisons", None),
@@ -985,6 +1035,25 @@ if __name__ == "__main__":
                         min_size=gsea_config.min_size,
                         max_size=gsea_config.max_size,
                         threads=gsea_config.threads,
+                    )
+
+            # MODULE 9c: Gene Signature Scoring
+            if any(m.startswith("9c_") for m in modules_to_run):
+                with tracker.measure("Module 9c: Signature Scoring"):
+                    logger.info("Running Signature Scoring...")
+                    _, module_9c_dir = get_module("9c")
+                    sig_settings = settings["modules"].get("SignatureScoring", {})
+                    input_file = resolver.get_adata_for_module("9c")
+                    hashed_mod9c_dir = create_hashed_outdir(module_9c_dir, sig_settings)
+
+                    from SignatureScoring import run_signature_scoring
+                    run_signature_scoring(
+                        module_dir=hashed_mod9c_dir,
+                        input_adata_path=input_file,
+                        signatures=sig_settings.get("signatures", {}),
+                        groupby_key=sig_settings.get("groupby_key", "leidenpca_n15_r1.0"),
+                        spatial_key=spatial_key,
+                        sample_key=sample_key
                     )
 
             # MODULE 10: Exporting Files for Web Tool
@@ -1051,6 +1120,12 @@ if __name__ == "__main__":
                         if module_9b_dir
                         else None
                     )
+                    
+                    try:
+                        _, mod9c_dir = get_module("9c")
+                        hash9c = mod9c_dir / generate_run_id(settings["modules"].get("SignatureScoring", {}))
+                    except ValueError:
+                        hash9c = None
 
                     run_web_backend_prep(
                         module_dir=hashed_mod10_dir,
@@ -1075,6 +1150,7 @@ if __name__ == "__main__":
                         DEAnalysis=DEAnalysis,
                         anno_keywords=anno_keywords,
                         module_9b_dir=hash9b,
+                        module_9c_dir=hash9c,
                     )
 
         logger.info(

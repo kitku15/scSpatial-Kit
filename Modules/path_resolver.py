@@ -41,8 +41,8 @@ class PathResolver:
             )
             return self.custom_adata
 
-        # 2. Parallel Fan-Out: Modules 4, 5, 6, 7, 8, 8b, 8c, 9, 10 ALL read from Module 3 (Annotate)
-        if target in ["4", "5", "6", "7", "8", "8b", "8c", "9", "10"]:
+        # 2. Parallel Fan-Out: Modules 3b, 4, 5, 6, 7, 8, 8b, 8c, 9, 9c, 10 ALL read from Module 3 (Annotate)
+        if target in ["3b", "4", "5", "6", "7", "8", "8b", "8c", "9", "9c", "10"]:
             _, mod3_dir = get_module(3)
             return self._find_adata(mod3_dir)
 

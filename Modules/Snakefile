@@ -22,6 +22,7 @@ MODULES_TO_RUN = cfg.get("pipeline", {}).get("modules", [])
 MODS = cfg.get("modules", {})
 HASH_DR = generate_run_id(MODS.get("DimensionReduction", {}))
 HASH_ANNO = generate_run_id(MODS.get("Annotate", {}))
+HASH_PSEUDO = generate_run_id(MODS.get("Pseudobulk", {}))
 HASH_VIEW = generate_run_id(MODS.get("ViewImages", {}))
 HASH_STAT = generate_run_id(MODS.get("SpatialStat", {}))
 HASH_MUSPAN = generate_run_id(MODS.get("MuSpan", {}))
@@ -31,12 +32,14 @@ HASH_LIANA = generate_run_id(MODS.get("LIANA", {}))
 HASH_CAUSAL = generate_run_id(MODS.get("LIANA_Causal", {}))
 HASH_DE = generate_run_id(MODS.get("DEAnalysis", {}))
 HASH_GSEA = generate_run_id(MODS.get("GSEA", {}))
+HASH_SIG = generate_run_id(MODS.get("SignatureScoring", {}))
 HASH_WEB = generate_run_id(MODS.get("WebVisPrep", {}))
 
 TARGETS = []
 if any(m.startswith("1b_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/1b_MergeData/.done_merge")
 if any(m.startswith("2_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/2_DimensionReduction/.done_{HASH_DR}")
 if any(m.startswith("3_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}")
+if any(m.startswith("3b_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/3b_Pseudobulk/.done_{HASH_PSEUDO}")
 if any(m.startswith("4_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/4_ViewImages/{HASH_VIEW}/.done")
 if any(m.startswith("5_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/5_SpatialStat/{HASH_STAT}/.done")
 if any(m.startswith("6_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/6_MuSpan/{HASH_MUSPAN}/.done")
@@ -46,7 +49,62 @@ if any(m.startswith("8b_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_
 if any(m.startswith("8c_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/8c_LIANA_Causal/{HASH_CAUSAL}/.done")
 if any(m.startswith("9_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/9_DEAnalysis/{HASH_DE}/.done")
 if any(m.startswith("9b_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/9b_GSEA/{HASH_GSEA}/.done")
+if any(m.startswith("9c_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/9c_SignatureScoring/{HASH_SIG}/.done")
 if any(m.startswith("10_") for m in MODULES_TO_RUN): TARGETS.append(f"{ANALYSIS_DIR}/10_WebVis/{HASH_WEB}/.done")
+
+# --- RESOURCE PROFILER SYSTEM ---
+def get_dataset_metrics():
+    """Reads metadata for dynamic resource allocation during DAG generation."""
+    # Assuming QC module writes to this relative path; adjust as needed if using module indices
+    meta_files = glob_func(f"{ANALYSIS_DIR}/**/dataset_metadata.json")
+    if meta_files:
+        try:
+            import json
+            with open(meta_files[0], "r") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"n_obs": 100000} # Safe fallback
+
+def glob_func(pattern):
+    import glob
+    return glob.glob(pattern, recursive=True)
+
+def dynamic_mem(base_mb, scaling_factor_per_1k_cells=50):
+    """Dynamically scales RAM based on cell count."""
+    metrics = get_dataset_metrics()
+    n_obs = metrics.get("n_obs", 100000)
+    return int(base_mb + (n_obs / 1000.0) * scaling_factor_per_1k_cells)
+
+onsuccess:
+    import pandas as pd
+    import json
+    import glob
+    import os
+    from pathlib import Path
+    
+    print("Pipeline finished successfully! Aggregating benchmark profiles...")
+    benchmarks = glob.glob(f"{ANALYSIS_DIR}/logs/benchmarks/*.txt")
+    if benchmarks:
+        metrics = get_dataset_metrics()
+        n_obs = metrics.get("n_obs", 0)
+        
+        all_data = []
+        for b in benchmarks:
+            try:
+                df = pd.read_csv(b, sep="\t")
+                df["rule"] = Path(b).stem
+                df["n_obs"] = n_obs
+                all_data.append(df)
+            except Exception:
+                pass
+        
+        if all_data:
+            final_df = pd.concat(all_data, ignore_index=True)
+            db_path = "historical_profiling_db.csv"
+            file_exists = os.path.exists(db_path)
+            final_df.to_csv(db_path, mode="a", header=not file_exists, index=False)
+            print(f"Profiling data appended to {db_path}")
 
 rule all:
     input: TARGETS
@@ -54,6 +112,7 @@ rule all:
 # --- LINEAR UPSTREAM RULES ---
 rule mod1b_merge_data:
     output: touch(f"{ANALYSIS_DIR}/1b_MergeData/.done_merge")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod1b_merge.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 1b"
 
 def get_mod2_input(wildcards):
@@ -63,32 +122,47 @@ rule mod2_dimension_reduction:
     input: get_mod2_input
     output: touch(f"{ANALYSIS_DIR}/2_DimensionReduction/.done_{HASH_DR}")
     benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod2_dr_{HASH_DR}.txt"
+    resources:
+        mem_mb = lambda wildcards: dynamic_mem(base_mb=8000, scaling_factor_per_1k_cells=150)
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 2"
 
 rule mod3_annotate:
     input: f"{ANALYSIS_DIR}/2_DimensionReduction/.done_{HASH_DR}"
     output: touch(f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod3_annotate_{HASH_ANNO}.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 3"
+
+rule mod3b_pseudobulk:
+    input: f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}"
+    output: touch(f"{ANALYSIS_DIR}/3b_Pseudobulk/.done_{HASH_PSEUDO}")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod3b_pseudobulk_{HASH_PSEUDO}.txt"
+    shell: "python Modules/__main__.py {CONFIG_FILE} --modules 3b"
 
 # --- PARALLEL FAN-OUT RULES (Artifact Modules write to Hash Subfolders!) ---
 rule mod4_view_images:
     input: f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}"
     output: touch(f"{ANALYSIS_DIR}/4_ViewImages/{HASH_VIEW}/.done")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod4_viewimages_{HASH_VIEW}.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 4"
 
 rule mod5_spatial_stat:
     input: f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}"
     output: touch(f"{ANALYSIS_DIR}/5_SpatialStat/{HASH_STAT}/.done")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod5_spatialstat_{HASH_STAT}.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 5"
 
 rule mod6_muspan:
     input: f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}"
     output: touch(f"{ANALYSIS_DIR}/6_MuSpan/{HASH_MUSPAN}/.done")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod6_muspan_{HASH_MUSPAN}.txt"
+    resources:
+        mem_mb = lambda wildcards: dynamic_mem(base_mb=4000, scaling_factor_per_1k_cells=80)
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 6"
 
 rule mod7_decoupler:
     input: f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}"
     output: touch(f"{ANALYSIS_DIR}/7_Decoupler/.done_{HASH_DECOUP}")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod7_decoupler_{HASH_DECOUP}.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 7"
 
 # --- DOWNSTREAM ---
@@ -97,6 +171,7 @@ rule mod8_cellphonedb:
         f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}",
         f"{ANALYSIS_DIR}/7_Decoupler/.done_{HASH_DECOUP}"
     output: touch(f"{ANALYSIS_DIR}/8_Cellphonedb/{HASH_CPDB}/.done")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod8_cellphonedb_{HASH_CPDB}.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 8"
 
 rule mod8b_liana:
@@ -104,27 +179,38 @@ rule mod8b_liana:
         f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}",
         f"{ANALYSIS_DIR}/7_Decoupler/.done_{HASH_DECOUP}"
     output: touch(f"{ANALYSIS_DIR}/8b_LIANA/{HASH_LIANA}/.done")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod8b_liana_{HASH_LIANA}.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 8b"
 
 rule mod8c_liana_causal:
     input: 
         f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}",
-        f"{ANALYSIS_DIR}/7_Decoupler/.done_{HASH_DECOUP}"
+        f"{ANALYSIS_DIR}/3b_Pseudobulk/.done_{HASH_PSEUDO}"
     output: touch(f"{ANALYSIS_DIR}/8c_LIANA_Causal/{HASH_CAUSAL}/.done")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod8c_liana_causal_{HASH_CAUSAL}.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 8c"
 
 rule mod9_de_analysis:
-    input: f"{ANALYSIS_DIR}/7_Decoupler/.done_{HASH_DECOUP}"
+    input: f"{ANALYSIS_DIR}/3b_Pseudobulk/.done_{HASH_PSEUDO}"
     output: touch(f"{ANALYSIS_DIR}/9_DEAnalysis/{HASH_DE}/.done")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod9_de_analysis_{HASH_DE}.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 9"
 
 rule mod9b_gsea:
     input: f"{ANALYSIS_DIR}/9_DEAnalysis/{HASH_DE}/.done"
     output: touch(f"{ANALYSIS_DIR}/9b_GSEA/{HASH_GSEA}/.done")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod9b_gsea_{HASH_GSEA}.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 9b"
+
+rule mod9c_signature_scoring:
+    input: f"{ANALYSIS_DIR}/3_Annotate/.done_{HASH_ANNO}"
+    output: touch(f"{ANALYSIS_DIR}/9c_SignatureScoring/{HASH_SIG}/.done")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod9c_signature_scoring_{HASH_SIG}.txt"
+    shell: "python Modules/__main__.py {CONFIG_FILE} --modules 9c"
 
 # --- TERMINAL SINK ---
 rule mod10_web_vis:
     input: [t for t in TARGETS if not t.startswith(f"{ANALYSIS_DIR}/10_")]
     output: touch(f"{ANALYSIS_DIR}/10_WebVis/{HASH_WEB}/.done")
+    benchmark: f"{ANALYSIS_DIR}/logs/benchmarks/mod10_webvis_{HASH_WEB}.txt"
     shell: "python Modules/__main__.py {CONFIG_FILE} --modules 10"

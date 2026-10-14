@@ -46,7 +46,7 @@ class RuntimeTracker:
             )
 
             # Save incrementally
-            self.save()
+            self.save(self.records[-1])
 
             # Log the result
             if status == "Completed":
@@ -58,7 +58,18 @@ class RuntimeTracker:
                     f"[FAILED] {process_name} crashed after {duration_sec:.2f}s ({duration_min:.2f}m)"
                 )
 
-    def save(self):
-        """Saves the runtime records to a CSV file."""
-        df = pd.DataFrame(self.records)
-        df.to_csv(self.output_path, index=False)
+    def save(self, record):
+        """Appends a single runtime record safely to a CSV file."""
+        import fcntl
+        
+        file_exists = self.output_path.exists()
+        df = pd.DataFrame([record])
+        
+        with open(self.output_path, "a") as f:
+            try:
+                # Acquire exclusive lock to prevent HPC race conditions
+                fcntl.flock(f, fcntl.LOCK_EX)
+                df.to_csv(f, header=not file_exists, index=False)
+            finally:
+                # Always release the lock
+                fcntl.flock(f, fcntl.LOCK_UN)

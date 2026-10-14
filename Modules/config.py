@@ -175,6 +175,16 @@ class DEAnalysisConfig(BaseModel):
         description="Path to a text file containing genes to exclude before PCA (one gene per line).",
     )
 
+class PseudobulkConfig(BaseModel):
+    groupby_key: str
+    min_cells: int = 10
+    min_counts: int = 1000
+    min_prop: float = 0.2
+
+
+class SignatureScoringConfig(BaseModel):
+    groupby_key: str
+    signatures: dict[str, str | list[str]]
 
 class GSEAConfig(BaseModel):
     databases: list[str] = ["MSigDB_Hallmark_2020", "KEGG_2021_Human", "Reactome_2022"]
@@ -195,6 +205,7 @@ class WebVisPrepConfig(BaseModel):
     primary_annotation: str = "Broad_Celltype"
     microenv_col: str = "spatial_microenvironment"
     annotation_columns: list[str] = ["leiden", "CellTypist", "sctype", "cluster"]
+    extra_obs_sets: dict[str, str] = Field(default_factory=dict)
 
 
 # --- Loader ---

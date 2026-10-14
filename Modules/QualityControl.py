@@ -402,7 +402,16 @@ def run_qc(data_type, module_dir, zarr_path, batch_key, sample_key, qc_config):
 
     adata = filter_and_normalize(adata, qc_config, cfg)
 
-    # 6. Save
+    # 6. Extract and Save Metadata for Hardware Profiling
+    metadata = {
+        "n_obs": int(adata.n_obs),
+        "n_vars": int(adata.n_vars),
+        "data_type": data_type
+    }
+    with open(module_dir / "dataset_metadata.json", "w") as f:
+        json.dump(metadata, f)
+
+    # 7. Save
     out_path = module_dir / "adata.h5ad"
     adata.write_h5ad(out_path)
     logger.info(f"Data saved to {out_path}")

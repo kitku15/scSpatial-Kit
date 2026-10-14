@@ -148,6 +148,7 @@ def targeted_pairwise_DE(
     n_top_genes: int = 2000,
     n_comps: int = 50,
     exclude_genes_file: str | Path = None,
+    point_size: float = 120,
 ) -> None:
     """Performs PCA on pseudobulk, then specific targeted pairwise DE comparisons within each cell type using PyDESeq2."""
     adata = sc.read_h5ad(pseudobulk_adata_path)
@@ -211,11 +212,17 @@ def targeted_pairwise_DE(
                 sc.pl.pca(
                     adata_pca,
                     color=valid_colors,
+                    size=point_size,
                     show=False,
                     save="_pseudobulk_samples.pdf",
                 )
             else:
-                sc.pl.pca(adata_pca, show=False, save="_pseudobulk_samples.pdf")
+                sc.pl.pca(
+                    adata_pca,
+                    size=point_size,
+                    show=False,
+                    save="_pseudobulk_samples.pdf",
+                )
 
             plt.close("all")  # Clear figures to prevent memory leaks
 

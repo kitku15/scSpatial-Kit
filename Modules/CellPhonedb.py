@@ -77,40 +77,43 @@ def microenvironment_split(
     microenv_key = "spatial_microenvironment"
     microenv_nghbr_key = "spatial_neighbors"
 
-    if "niche_composition" in adata.obsm:
-        logger.info(
-            "Found 'niche_composition'! Clustering cells based purely on spatial neighborhood niches..."
-        )
-        sc.pp.neighbors(
-            adata,
-            use_rep="niche_composition",
-            n_neighbors=30,
-            key_added=microenv_nghbr_key,
-        )
+    if microenv_key in adata.obs.columns:
+        logger.info(f"'{microenv_key}' already exists in AnnData. Using global definition to ensure Web Tool sync.")
     else:
-        logger.info(
-            "'niche_composition' not found. Building neighbourhood graph based on physical space..."
-        )
-        sq.gr.spatial_neighbors(
-            adata,
-            coord_type="generic",
-            n_neighs=30,
-            spatial_key=spatial_key,
-            library_key=sample_key,
-        )
+        if "niche_composition" in adata.obsm:
+            logger.info(
+                "Found 'niche_composition'! Clustering cells based purely on spatial neighborhood niches..."
+            )
+            sc.pp.neighbors(
+                adata,
+                use_rep="niche_composition",
+                n_neighbors=30,
+                key_added=microenv_nghbr_key,
+            )
+        else:
+            logger.info(
+                "'niche_composition' not found. Building neighbourhood graph based on physical space..."
+            )
+            sq.gr.spatial_neighbors(
+                adata,
+                coord_type="generic",
+                n_neighs=30,
+                spatial_key=spatial_key,
+                library_key=sample_key,
+            )
 
-    logger.info(
-        f"Running leiden clustering at resolution {resolution} to define microenvironments..."
-    )
-    sc.tl.leiden(
-        adata,
-        resolution=resolution,
-        neighbors_key=microenv_nghbr_key,
-        key_added=microenv_key,
-    )
-    logger.info(
-        f"Generated {adata.obs[microenv_key].nunique()} spatial microenvironments."
-    )
+        logger.info(
+            f"Running leiden clustering at resolution {resolution} to define microenvironments..."
+        )
+        sc.tl.leiden(
+            adata,
+            resolution=resolution,
+            neighbors_key=microenv_nghbr_key,
+            key_added=microenv_key,
+        )
+        logger.info(
+            f"Generated {adata.obs[microenv_key].nunique()} spatial microenvironments."
+        )
 
     adata.uns.pop(f"{microenv_key}_colors", None)
     logger.info("Visualizing microenvironments on tissue...")

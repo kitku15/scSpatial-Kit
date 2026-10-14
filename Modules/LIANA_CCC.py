@@ -97,7 +97,7 @@ def _generate_spatial_diagnostics(
         # Scale the end of the plot dynamically to be roughly 3x the chosen bandwidth
         end_bw = max(100, bandwidth * 3)
         plot_bw, _ = li.ut.query_bandwidth(
-            coordinates=coords, start=0, end=end_bw, interval_n=20, figure_size=(6, 5)
+            coordinates=coords, start=0, end=end_bw, interval_n=20
         )
 
         bw_path = plots_dir / "liana_bandwidth_diagnostic.png"

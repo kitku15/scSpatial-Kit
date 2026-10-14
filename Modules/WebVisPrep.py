@@ -525,6 +525,57 @@ def export_conditions_de_for_web(
         json.dump(de_metadata, f)
 
 
+def export_signatures_for_web(mod9c_dir: Path, out_dir: Path, celltype_key: str) -> None:
+    if not mod9c_dir or not (mod9c_dir / "signature_scores.csv").exists():
+        return
+    
+    try:
+        sig_df = pd.read_csv(mod9c_dir / "signature_scores.csv", index_col=0)
+        
+        # Load resolved_signatures.json to get actual gene lists (even if they were paths)
+        genes_dict = {}
+        resolved_file = mod9c_dir / "resolved_signatures.json"
+        if resolved_file.exists():
+            with open(resolved_file, "r") as f:
+                genes_dict = json.load(f)
+        
+        # Filter to just signature columns (which now have the 'Sig_' prefix)
+        sig_cols = [c for c in sig_df.columns if c.startswith("Sig_")]
+
+        if celltype_key not in sig_df.columns:
+            logger.warning(f"Celltype key {celltype_key} not in signature scores for heatmap.")
+            return
+
+        # Group by celltype and calculate mean
+        mean_scores = sig_df.groupby(celltype_key)[sig_cols].mean()
+        
+        # Remove the 'Sig_' prefix from the columns so the Web Tool UI displays clean names (e.g. 'Inflammatory')
+        mean_scores.rename(columns=lambda x: x.replace("Sig_", "", 1), inplace=True)
+        
+        # Scale 0-1 column-wise for the heatmap
+        denom = mean_scores.max() - mean_scores.min()
+        denom[denom == 0] = 1.0
+        scaled_df = (mean_scores - mean_scores.min()) / denom
+
+        import scipy.cluster.hierarchy as sch
+        row_linkage = sch.linkage(scaled_df, method="ward")
+        row_order = sch.leaves_list(row_linkage)
+        ordered_celltypes = scaled_df.index[row_order].tolist()
+        final_df = scaled_df.loc[ordered_celltypes]
+
+        heatmap_data = {
+            "x": final_df.columns.tolist(),
+            "y": final_df.index.tolist(),
+            "z": final_df.values.tolist(),
+            "genes": genes_dict
+        }
+
+        with open(out_dir / "signature_metadata.json", "w") as f:
+            json.dump(heatmap_data, f, indent=4)
+            
+    except Exception as e:
+        logger.warning(f"Failed to export signature metadata for web: {e}")
+
 def export_gsea_for_web(mod9_dir: Path, mod9b_dir: Path, out_dir: Path) -> None:
     if not mod9_dir.exists():
         return
@@ -755,7 +806,7 @@ def _min_max_scale(arr: np.ndarray) -> np.ndarray:
 
 
 def prepare_zarr_for_fastapi(
-    input_h5ad: Path, output_zarr: Path, spatial_key: str, mod8b_dir: Path
+    input_h5ad: Path, output_zarr: Path, spatial_key: str, mod8b_dir: Path, mod9c_dir: Path = None
 ) -> ad.AnnData:
     logger.info(f"Loading {input_h5ad.name}...")
     adata = sc.read_h5ad(input_h5ad)
@@ -767,6 +818,7 @@ def prepare_zarr_for_fastapi(
         logger.info("Injecting LIANA+ Single-Cell CCC scores into Zarr...")
         lrdata_path = mod8b_dir / "lrdata.h5ad"
         nmf_path = mod8b_dir / "nmf_adata.h5ad"
+        print(f"LR data path: {lrdata_path}")
 
         if lrdata_path.exists():
             try:
@@ -806,6 +858,19 @@ def prepare_zarr_for_fastapi(
                     )
             except Exception as e:
                 logger.warning(f"Failed to inject NMF data: {e}")
+
+    if mod9c_dir and (mod9c_dir / "signature_scores.csv").exists():
+        logger.info("Injecting Signature Scores into Zarr...")
+        try:
+            sig_df = pd.read_csv(mod9c_dir / "signature_scores.csv", index_col=0)
+            for col in sig_df.columns:
+                # Only inject columns that were prefixed by Module 9c
+                if col.startswith("Sig_") and col not in adata.obs.columns:
+                    # Min-Max scale scores 0-1 for consistent Vitessce continuous coloring
+                    scaled_scores = _min_max_scale(sig_df[col].values)
+                    adata.obs[col] = pd.Series(scaled_scores, index=sig_df.index).fillna(0.0).astype(float)
+        except Exception as e:
+            logger.warning(f"Failed to inject Signature Scores: {e}")
 
     # Retain invariant logic as requested by user
     if adata.raw is not None:
@@ -861,6 +926,7 @@ def run_web_backend_prep(
     DEAnalysis: bool,
     anno_keywords: list,
     module_9b_dir: Path = None,
+    module_9c_dir: Path = None,
 ) -> None:
     module_dir = Path(module_dir)
     module_dir.mkdir(parents=True, exist_ok=True)
@@ -872,7 +938,7 @@ def run_web_backend_prep(
 
     # 1. Zarr Creation
     prepare_zarr_for_fastapi(
-        Path(input_adata_path), zarr_path, spatial_key, module_8b_dir
+        Path(input_adata_path), zarr_path, spatial_key, module_8b_dir, module_9c_dir
     )
 
     tf_input_adata_path = module_7_dir / "tf_activity_scores.h5ad"
@@ -910,15 +976,56 @@ def run_web_backend_prep(
         export_causal_for_web(module_8c_dir, aux_dir)
         export_gsea_for_web(module_9_dir, module_9b_dir, aux_dir)
 
+    if module_9c_dir and module_9c_dir.exists():
+        export_signatures_for_web(module_9c_dir, aux_dir, celltype_key)
+
     # 3. Write Backend Configuration
     logger.info("\n--- Writing Backend Configuration ---")
     temp_adata = sc.read_h5ad(input_adata_path, backed="r")
+    
+    dr_prefix = settings.get("modules", {}).get("DimensionReduction", {}).get("cluster_name", "leiden")
+    webvis_settings = settings.get("modules", {}).get("WebVisPrep", {})
+    custom_extra_sets = webvis_settings.get("extra_obs_sets", {})
+    
+    extra_obs_sets = []
+    added_paths = set()
+    
+    # Add user-defined extra obs from TOML
+    for display_name, col_name in custom_extra_sets.items():
+        if col_name in temp_adata.obs.columns:
+            path_str = f"obs/{col_name}"
+            extra_obs_sets.append({"name": display_name, "path": path_str})
+            added_paths.add(path_str)
+            
+    # Automatically add standard columns if they exist
+    defaults = [
+        ("FOV", "fov"),
+        ("Sample ID", sample_key),
+        ("Slide ID", batch_key),
+        ("Spatial Microenvironment", microenv_key)
+    ]
+    for d_name, d_col in defaults:
+        if d_col and d_col in temp_adata.obs.columns:
+            path_str = f"obs/{d_col}"
+            if path_str not in added_paths:
+                extra_obs_sets.append({"name": d_name, "path": path_str})
+                added_paths.add(path_str)
+
     backend_config = {
         "zarr_filename": zarr_filename,
         "spatial_key": spatial_key,
         "slide_col": batch_key if batch_key in temp_adata.obs.columns else None,
         "sample_col": sample_key if sample_key in temp_adata.obs.columns else None,
+        "primary_annotation": celltype_key,
+        "dynamic_annotations": [
+            {
+                "name": f"Cell Clusters ({dr_prefix})",
+                "prefix": dr_prefix
+            }
+        ],
+        "extra_obs_sets": extra_obs_sets
     }
+    
     with open(module_dir / "dataset_config.json", "w") as f:
         json.dump(backend_config, f, indent=4)
 
