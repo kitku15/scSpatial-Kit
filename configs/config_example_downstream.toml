@@ -1,0 +1,82 @@
+log_level = "INFO"
+seed = 42
+
+[project]
+analysis_name = "example_BringYourOwnAdata"
+data_type = "CosMx"
+slide_name = "Slide_Custom"
+batch_key = "batch"
+sample_key = "sample"
+
+[io]
+# IMPORTANT: Setting custom_input_adata uses the "Bring Your Own Data" feature
+custom_input_adata = "path/to/my_preprocessed_annotated_dataset.h5ad"
+# IMPORTANT: Start pipeline execution at a later module (e.g., bypassing formatting/QC/clustering)
+entry_point = "5"
+base_raw_dir = ""
+base_zarr_dir = ""
+dataset_dir = ""
+zarr_dir = ""
+dataset_id = ""
+
+[pipeline]
+# Subset of modules only
+modules = [
+    "5_SpatialStat",
+    "7_Decoupler",
+    "9_DEAnalysis",
+    "9b_GSEA",
+    "9c_SignatureScoring",
+    "10_WebVisPrep"
+]
+
+[modules.SpatialStat]
+chosen_cluster = "custom_cell_types"
+condition_key = "Treatment"
+reference_condition = "Control"
+sample_key = "sample"
+skip_compute = false
+subsample_fraction = 1.0
+n_perms_moran = 100
+n_jobs = -1
+
+[modules.Decoupler]
+organism = "human"
+grn = "dorothea"
+dorothea_levels = ["A", "B", "C"]
+celltype_key = "custom_cell_types"
+active_tfs_file_name = "active_tf.txt"
+
+[modules.DEAnalysis]
+DEAnalysis = true
+celltype_col = "custom_cell_types"
+treatment_col = "Treatment"
+comparisons = [["Treated", "Control"]]
+pca_n_top_genes = 2000
+pca_n_comps = 50
+exclude_genes_file = "exclude_genes_HVG.txt"
+
+[modules.GSEA]
+databases = ["MSigDB_Hallmark_2020", "KEGG_2021_Human", "Reactome_2022"]
+gene_col = "names"
+score_col = "logfoldchanges"
+nes_threshold = 2.0
+padj_threshold = 0.05
+min_size = 5
+max_size = 1000
+threads = 4
+
+[modules.SignatureScoring]
+groupby_key = "custom_cell_types"
+
+[modules.SignatureScoring.signatures]
+"PathwayX" = "data/pathwayx_signature.txt"
+"PathwayY" = "data/pathwayy_signature.txt"
+
+[modules.WebVisPrep]
+primary_annotation = "custom_cell_types"
+microenv_col = "spatial_microenvironment"
+annotation_columns = ["custom_cell_types", "leiden"]
+
+[modules.WebVisPrep.extra_obs_sets]
+"Treatment Status" = "Treatment"

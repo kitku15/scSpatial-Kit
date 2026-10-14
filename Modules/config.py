@@ -95,10 +95,81 @@ class MergeConfig(BaseModel):
     slide_names: list[str] = Field(default_factory=list)
 
 
+class DimensionReductionConfig(BaseModel):
+    run_pca: bool = True
+    n_comps: Optional[int] = 50
+    n_neighbors: list[int] = [15, 30]
+    resolution: list[float] = [0.5, 1.0]
+    cluster_name: str = "leiden"
+    umap_latent: str = "X_pca"
+    dot_size: float = 5.0
+    exclude_genes_file: Optional[str] = None
+    
+    # scVI / scVIVA
+    use_scviva: bool = False
+    scviva_layer: str = "counts"
+    scviva_batch_key: str = "slide_id"
+    scvi_epochs: int = 400
+    scviva_epochs: int = 400
+    scviva_spatial_knn: int = 10
+    scviva_batch_size: int = 512
+    n_latent: int = 30
+    n_layers: int = 2
+    pre_cluster_res: float = 1.0
+
+    # scANVI
+    use_scanvi: bool = False
+    scanvi_mode: str = "scarches"
+    reference_adata_path: str = ""
+    reference_label_key: str = "cell_type"
+    reference_batch_key: str = "batch"
+    scanvi_epochs: int = 200
+    reference_covariates: dict = Field(default_factory=dict)
+
+
+class DEParamsConfig(BaseModel):
+    pval_adj: float = 0.05
+    logfoldchange: float = 0.5
+    min_expr_frac: float = 0.25
+    specificity_margin: float = 0.1
+    junk_prefixes: list[str] = ["MT-", "RPS", "RPL", "MALAT1"]
+
+
+class AnnotateConfig(BaseModel):
+    chosen_cluster: str
+    plot: bool = True
+    
+    CellTypist_anno: bool = True
+    CellTypist_mode: str = "All"
+    CellTypist_model: str = "Cells_Intestinal_Tract"
+    CellTypist_custom_model: str = ""
+    CellTypist_train: bool = False
+    CellTypist_train_data: str = ""
+    CellTypist_train_labels: str = ""
+    
+    ScType_anno: bool = True
+    ScType_mode: str = "All"
+    ScType_tissue: str = "Intestine"
+    ScType_custom_db: str = ""
+
+    DE_params: DEParamsConfig = Field(default_factory=DEParamsConfig)
+
+
+class ViewImagesConfig(BaseModel):
+    chosen_cluster: str = "Final_Annotation"
+    embedding_key: str = "X_umap"
+    umap_color_columns: list[str] = ["total_counts"]
+    gene_list: list[str] = Field(default_factory=list)
+    n_grid_x: int = 10
+    n_grid_y: int = 10
+
+
 class SpatialStatConfig(BaseModel):
     chosen_cluster: str
     condition_key: Optional[str] = None
     reference_condition: Optional[str] = None
+    sample_key: str
+    skip_compute: bool = False
     subsample_fraction: float = Field(
         1.0,
         ge=0.01,
@@ -116,6 +187,8 @@ class MuSpanConfig(BaseModel):
     transcripts: List[str]
     selected_celltypes: Optional[List[str]] = None
     selected_fovs: dict = Field(default_factory=dict)
+    cellboundary_label: str = "Cell boundaries"
+    max_distance: float = 200.0
     min_edge_distance: float = 0.0
     max_edge_distance: float = 50.0
     distance_list: List[float] = [20.0, 50.0]

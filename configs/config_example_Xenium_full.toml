@@ -1,0 +1,231 @@
+log_level = "INFO"
+seed = 42
+
+[project]
+analysis_name = "example_Xenium_full"
+data_type = "Xenium"
+slide_name = "Slide_X1"
+batch_key = "slide_id"
+sample_key = "sample_id"
+
+[io]
+base_raw_dir = "data/xenium_raw"
+base_zarr_dir = "data_zarrs_xenium"
+dataset_dir = "data/xenium_raw/dataset_x1"
+zarr_dir = "data_zarrs_xenium/dataset_x1.zarr"
+dataset_id = "Xenium_001"
+entry_point = "0"
+custom_input_adata = ""
+
+[io.raw_data]
+"Xenium_Sample1" = { dataset_dir = "data/xenium_raw/Sample1", zarr_dir = "data_zarrs_xenium/Sample1.zarr" }
+"Xenium_Sample2" = { dataset_dir = "data/xenium_raw/Sample2", zarr_dir = "data_zarrs_xenium/Sample2.zarr" }
+
+[pipeline]
+modules = [
+    "0_format",
+    "1_QualityControl",
+    "1b_MergeData",
+    "2_DimensionReduction",
+    "3_Annotate",
+    "3b_Pseudobulk",
+    "4_ViewImages",
+    "5_SpatialStat",
+    "6_MuSpan",
+    "7_Decoupler",
+    "8_Cellphonedb",
+    "8b_LIANA",
+    "8c_LIANA_Causal",
+    "9_DEAnalysis",
+    "9b_GSEA",
+    "9c_SignatureScoring",
+    "10_WebVisPrep"
+]
+
+[modules.QualityControl]
+min_counts = 30
+min_cells = 5
+min_genes = 20
+min_area = 50.0
+max_area = 2000.0
+min_dapi = 50.0
+fov_metadata_path = ""
+metadata_join_col = ""
+proseg_zarr_path = "data/xenium_proseg.zarr"
+proseg_cell_id_col = "original_cell_id"
+original_cell_id_col = "index"
+
+[modules.MergeData]
+input_files = ["data/Xenium_Sample1.h5ad", "data/Xenium_Sample2.h5ad"]
+slide_names = ["Slide_X1", "Slide_X2"]
+
+[modules.DimensionReduction]
+use_scviva = false
+run_pca = true
+n_comps = 50     
+umap_latent = "X_pca"
+n_neighbors = [15, 30]                    
+resolution = [1.0]                
+cluster_name = "leidenpca"
+exclude_genes_file = "exclude_genes_HVG.txt"
+dot_size = 5.0
+scviva_layer = "counts"
+scviva_batch_key = "slide_id"
+scvi_epochs = 400
+scviva_epochs = 400
+scviva_spatial_knn = 10
+scviva_batch_size = 512
+n_latent = 30
+n_layers = 2
+pre_cluster_res = 1.0
+use_scanvi = false
+scanvi_mode = "scarches"
+reference_adata_path = ""
+reference_label_key = "cell_type"
+reference_batch_key = "batch"
+scanvi_epochs = 200
+reference_covariates = {}
+
+[modules.Annotate]
+chosen_cluster = "leidenpca_n15_r1.0"
+plot = true
+CellTypist_anno = true
+CellTypist_mode = "All"
+CellTypist_model = "Cells_Intestinal_Tract"
+CellTypist_custom_model = ""
+CellTypist_train = false
+CellTypist_train_data = ""
+CellTypist_train_labels = ""
+ScType_anno = true
+ScType_mode = "All"
+ScType_tissue = "Intestine"
+ScType_custom_db = ""
+
+[modules.Annotate.DE_params]
+pval_adj = 0.05
+logfoldchange = 1.0
+min_expr_frac = 0.20
+specificity_margin = 0.15
+junk_prefixes = ["MT-", "RPS", "RPL", "MALAT1", "XIST"]
+
+[modules.Pseudobulk]
+groupby_key = "leidenpca_n15_r1.0"
+min_cells = 10
+min_counts = 1000
+min_prop = 0.2
+
+[modules.ViewImages]
+chosen_cluster = "leidenpca_n15_r1.0"
+gene_list = ["CD3E", "CD8A", "EPCAM"]
+embedding_key = "X_umap_n15_X_pca"
+umap_color_columns = ["TissueType"]
+n_grid_x = 10
+n_grid_y = 10
+
+[modules.SpatialStat]
+chosen_cluster = "leidenpca_n15_r1.0"
+condition_key = "TissueType"
+reference_condition = "Healthy"
+sample_key = "sample_id"
+skip_compute = false
+subsample_fraction = 1.0
+n_perms_moran = 100
+n_jobs = -1
+
+[modules.MuSpan]
+selection_names = ["tumor_margin"]
+chosen_cluster = "leidenpca_n15_r1.0"
+cell_types = ["T_Cell", "Tumor"]
+transcripts = ["CD8A", "EPCAM"]
+selected_celltypes = ["Tumor"]
+min_edge_distance = 0.0
+max_edge_distance = 50.0
+distance_list = [20.0, 50.0]
+min_edge_distance_shape = 0.0
+max_edge_distance_shape = 10.0
+k_list = [5, 10, 20]
+network_celltypes = ["T_Cell", "Tumor", "Fibroblast"]
+condition_key = "TissueType"
+reference_condition = "Healthy"
+cellboundary_label = "Cell boundaries"
+max_distance = 2.0
+
+[modules.MuSpan.selected_fovs]
+"Xenium_Sample1" = ["1", "2"]
+"Xenium_Sample2" = ["3", "4"]
+
+[modules.Decoupler]
+organism = "human"
+grn = "dorothea"
+dorothea_levels = ["A", "B", "C"]
+celltype_key = "leidenpca_n15_r1.0"
+active_tfs_file_name = "active_tf.txt"
+
+[modules.Cellphonedb]
+chosen_cluster = "leidenpca_n15_r1.0"
+cpdb_version = "v5.0.0"
+human = true
+celltypes = ["T_Cell", "Tumor"]
+target_genes = ["IFNG", "CXCL10"]
+gene_family = "chemokines"
+microenv_resolution = 0.5
+target_microenv = ["stroma"]
+target_sample = ["Xenium_Sample1"]
+use_cellsign = false
+
+[modules.LIANA]
+bandwidth = 400
+cutoff = 0.1
+nz_prop = 0.05
+n_nmf_components = 5
+resource_name = "consensus"
+
+[modules.LIANA_Causal]
+celltype_col = "leidenpca_n15_r1.0"
+treatment_col = "TissueType"
+sample_key = "sample_id"
+organism = "human"
+solver = "HIGHS"
+expr_prop = 0.1
+num_top_receptors = 10
+num_top_tfs = 10
+curation_effort = 5
+node_cutoff = 0.1
+max_runs = 20
+stable_runs = 10
+comparisons = [["Tumor", "Healthy"]]
+cell_type_pairs = [["Tumor", "T_Cell"]]
+
+[modules.DEAnalysis]
+DEAnalysis = true
+celltype_col = "leidenpca_n15_r1.0"
+treatment_col = "TissueType"
+comparisons = [["Tumor", "Healthy"]]
+pca_n_top_genes = 2000
+pca_n_comps = 50
+exclude_genes_file = "exclude_genes_HVG.txt"
+
+[modules.GSEA]
+databases = ["MSigDB_Hallmark_2020", "KEGG_2021_Human", "Reactome_2022"]
+gene_col = "names"
+score_col = "logfoldchanges"
+nes_threshold = 2.0
+padj_threshold = 0.05
+min_size = 5
+max_size = 1000
+threads = 4
+
+[modules.SignatureScoring]
+groupby_key = "leidenpca_n15_r1.0"
+
+[modules.SignatureScoring.signatures]
+"Hypoxia" = "data/hypoxia_signature.txt"
+"Apoptosis" = "data/apoptosis_signature.txt"
+
+[modules.WebVisPrep]
+primary_annotation = "leidenpca_n15_r1.0"
+microenv_col = "spatial_microenvironment"
+annotation_columns = ["leiden", "CellTypist", "sctype", "cluster", "leidenpca_n15_r1.0"]
+
+[modules.WebVisPrep.extra_obs_sets]
+"Tissue Type" = "TissueType"

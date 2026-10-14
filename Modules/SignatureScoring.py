@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 import squidpy as sq
 from logging import getLogger
 from pathlib import Path
+import json
 
 logger = getLogger(__name__)
 

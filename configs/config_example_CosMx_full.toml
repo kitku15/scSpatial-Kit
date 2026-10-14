@@ -1,0 +1,232 @@
+log_level = "INFO"
+seed = 42
+
+[project]
+analysis_name = "example_CosMx_full"
+data_type = "CosMx"
+slide_name = "Slide_A"
+batch_key = "slide_id"
+sample_key = "sample_id"
+
+[io]
+base_raw_dir = "data/raw"
+base_zarr_dir = "data_zarrs"
+dataset_dir = "data/raw/dataset_1"
+zarr_dir = "data_zarrs/dataset_1.zarr"
+dataset_id = "CosMx_001"
+entry_point = "0"
+custom_input_adata = ""
+
+[io.raw_data]
+"Sample1" = { dataset_dir = "data/raw/Sample1", zarr_dir = "data_zarrs/Sample1.zarr" }
+"Sample2" = { dataset_dir = "data/raw/Sample2", zarr_dir = "data_zarrs/Sample2.zarr" }
+
+[pipeline]
+modules = [
+    "0_format",
+    "1_QualityControl",
+    "1b_MergeData",
+    "2_DimensionReduction",
+    "3_Annotate",
+    "3b_Pseudobulk",
+    "4_ViewImages",
+    "5_SpatialStat",
+    "6_MuSpan",
+    "7_Decoupler",
+    "8_Cellphonedb",
+    "8b_LIANA",
+    "8c_LIANA_Causal",
+    "9_DEAnalysis",
+    "9b_GSEA",
+    "9c_SignatureScoring",
+    "10_WebVisPrep"
+]
+
+[modules.QualityControl]
+min_counts = 50
+min_cells = 5
+min_genes = 40
+min_area = 1500.0
+max_area = 15000.0
+min_dapi = 100.0
+fov_metadata_path = "data/raw/{slide_name}/{slide_name}_fov_cohort.csv"
+metadata_join_col = "fov"
+proseg_zarr_path = "data/proseg_output.zarr"
+proseg_cell_id_col = "original_cell_id"
+original_cell_id_col = "index"
+
+[modules.MergeData]
+input_files = ["data/Sample1.h5ad", "data/Sample2.h5ad"]
+slide_names = ["Slide_A", "Slide_B"]
+
+[modules.DimensionReduction]
+use_scviva = false
+run_pca = true
+n_comps = 50     
+umap_latent = "X_pca"
+n_neighbors = [15, 30]                    
+resolution = [1.0]                
+cluster_name = "leidenpca"
+exclude_genes_file = "exclude_genes_HVG.txt"
+dot_size = 5.0
+scviva_layer = "counts"
+scviva_batch_key = "slide_id"
+scvi_epochs = 400
+scviva_epochs = 400
+scviva_spatial_knn = 10
+scviva_batch_size = 512
+n_latent = 30
+n_layers = 2
+pre_cluster_res = 1.0
+use_scanvi = false
+scanvi_mode = "scarches"
+reference_adata_path = ""
+reference_label_key = "cell_type"
+reference_batch_key = "batch"
+scanvi_epochs = 200
+reference_covariates = {}
+
+[modules.Annotate]
+chosen_cluster = "leidenpca_n15_r1.0"
+plot = true
+CellTypist_anno = true
+CellTypist_mode = "All"
+CellTypist_model = "Cells_Intestinal_Tract"
+CellTypist_custom_model = ""
+CellTypist_train = false
+CellTypist_train_data = ""
+CellTypist_train_labels = ""
+ScType_anno = true
+ScType_mode = "All"
+ScType_tissue = "Intestine"
+ScType_custom_db = ""
+
+[modules.Annotate.DE_params]
+pval_adj = 0.05
+logfoldchange = 1.0
+min_expr_frac = 0.20
+specificity_margin = 0.15
+junk_prefixes = ["MT-", "RPS", "RPL", "MALAT1", "XIST"]
+
+[modules.Pseudobulk]
+groupby_key = "leidenpca_n15_r1.0"
+min_cells = 10
+min_counts = 1000
+min_prop = 0.2
+
+[modules.ViewImages]
+chosen_cluster = "leidenpca_n15_r1.0"
+gene_list = ["PIGR", "KRT8", "IGKC", "HLA-DRA"]
+embedding_key = "X_umap_n15_X_pca"
+umap_color_columns = ["DiseaseType", "Inflammation"]
+n_grid_x = 10
+n_grid_y = 10
+
+[modules.SpatialStat]
+chosen_cluster = "leidenpca_n15_r1.0"
+condition_key = "Inflammation"
+reference_condition = "no"
+sample_key = "sample_id"
+skip_compute = false
+subsample_fraction = 1.0
+n_perms_moran = 100
+n_jobs = -1
+
+[modules.MuSpan]
+selection_names = ["example_selection"]
+chosen_cluster = "leidenpca_n15_r1.0"
+cell_types = ["Epithelial", "Macrophage"]
+transcripts = ["HLA-DRB", "KRT8", "TMSB4X"]
+selected_celltypes = ["Epithelial"]
+min_edge_distance = 0.0
+max_edge_distance = 50.0
+distance_list = [20.0, 50.0]
+min_edge_distance_shape = 0.0
+max_edge_distance_shape = 10.0
+k_list = [5, 10, 20]
+network_celltypes = ["Epithelial", "Macrophage", "Fibroblast"]
+condition_key = "Inflammation"
+reference_condition = "no"
+cellboundary_label = "Cell boundaries"
+max_distance = 2.0
+
+[modules.MuSpan.selected_fovs]
+"Sample1" = ["1", "2", "3"]
+"Sample2" = ["10", "11"]
+
+[modules.Decoupler]
+organism = "human"
+grn = "dorothea"
+dorothea_levels = ["A", "B", "C"]
+celltype_key = "leidenpca_n15_r1.0"
+active_tfs_file_name = "active_tf.txt"
+
+[modules.Cellphonedb]
+chosen_cluster = "leidenpca_n15_r1.0"
+cpdb_version = "v5.0.0"
+human = true
+celltypes = ["Epithelial", "Macrophage"]
+target_genes = ["IL6", "CXCL9"]
+gene_family = "chemokines"
+microenv_resolution = 0.5
+target_microenv = ["microenv_1"]
+target_sample = ["Sample1"]
+use_cellsign = false
+
+[modules.LIANA]
+bandwidth = 400
+cutoff = 0.1
+nz_prop = 0.05
+n_nmf_components = 5
+resource_name = "consensus"
+
+[modules.LIANA_Causal]
+celltype_col = "leidenpca_n15_r1.0"
+treatment_col = "Inflammation"
+sample_key = "sample_id"
+organism = "human"
+solver = "HIGHS"
+expr_prop = 0.1
+num_top_receptors = 10
+num_top_tfs = 10
+curation_effort = 5
+node_cutoff = 0.1
+max_runs = 20
+stable_runs = 10
+comparisons = [["yes", "no"]]
+cell_type_pairs = [["Epithelial", "Macrophage"]]
+
+[modules.DEAnalysis]
+DEAnalysis = true
+celltype_col = "leidenpca_n15_r1.0"
+treatment_col = "Inflammation"
+comparisons = [["yes", "no"]]
+pca_n_top_genes = 2000
+pca_n_comps = 50
+exclude_genes_file = "exclude_genes_HVG.txt"
+
+[modules.GSEA]
+databases = ["MSigDB_Hallmark_2020", "KEGG_2021_Human", "Reactome_2022"]
+gene_col = "names"
+score_col = "logfoldchanges"
+nes_threshold = 2.0
+padj_threshold = 0.05
+min_size = 5
+max_size = 1000
+threads = 4
+
+[modules.SignatureScoring]
+groupby_key = "leidenpca_n15_r1.0"
+
+[modules.SignatureScoring.signatures]
+"Inflammatory" = "data/inflammatory_signature.txt"
+"Epithelial" = "data/epithelial_signature.txt"
+
+[modules.WebVisPrep]
+primary_annotation = "leidenpca_n15_r1.0"
+microenv_col = "spatial_microenvironment"
+annotation_columns = ["leiden", "CellTypist", "sctype", "cluster", "leidenpca_n15_r1.0"]
+
+[modules.WebVisPrep.extra_obs_sets]
+"Disease Type" = "DiseaseType"
+"Inflammation" = "Inflammation"
