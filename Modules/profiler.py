@@ -1,22 +1,20 @@
 import os
 import glob
-import json
 import argparse
-import numpy as np
 import pandas as pd
 from pathlib import Path
 import matplotlib.pyplot as plt
 import seaborn as sns
 
 def clean_rule_name(rule_series):
-    """Strips the _run_hash suffix from rule names for accurate grouping."""
+    """Strips the _run_hash suffix from rule names."""
     return rule_series.str.replace(r'(_run_[a-f0-9]+)?$', '', regex=True)
 
-def update_db(benchmark_dir, n_obs, db_path):
-    """Reads benchmark TSVs, cleans, deduplicates, and updates the database."""
+def summarize_run(benchmark_dir, output_dir):
+    """Generates a profiling report specific to the current analysis run."""
     benchmarks = glob.glob(f"{benchmark_dir}/*.txt")
     if not benchmarks:
-        print("No benchmark files found. Skipping DB update.")
+        print("No benchmark files found. Skipping report generation.")
         return
 
     all_data = []
@@ -25,144 +23,73 @@ def update_db(benchmark_dir, n_obs, db_path):
             df = pd.read_csv(b, sep="\t")
             if df.empty: continue
             df["rule_raw"] = Path(b).stem
-            df["n_obs"] = n_obs
             all_data.append(df)
         except Exception as e:
             print(f"Warning: Could not parse {b}: {e}")
 
-    if not all_data: return
-
-    new_df = pd.concat(all_data, ignore_index=True)
-    new_df["rule"] = clean_rule_name(new_df["rule_raw"])
-    
-    # Drop raw to match schema
-    new_df = new_df.drop(columns=["rule_raw"])
-
-    if os.path.exists(db_path):
-        try:
-            old_df = pd.read_csv(db_path)
-            combined = pd.concat([old_df, new_df], ignore_index=True)
-        except Exception:
-            combined = new_df
-    else:
-        combined = new_df
-
-    # Deduplicate strictly on metrics to prevent the onsuccess loop bug
-    combined = combined.drop_duplicates(subset=["rule", "n_obs", "s", "max_rss", "cpu_time"])
-    combined.to_csv(db_path, index=False)
-    print(f"Profiler: Database updated successfully. {len(combined)} total records.")
-
-def generate_report(db_path, output_dir):
-    """Models empirical limits and generates JSON, plots, and a Markdown guide."""
-    if not os.path.exists(db_path):
-        print("No historical database found to generate report.")
+    if not all_data:
         return
 
-    df = pd.read_csv(db_path)
-    if df.empty: return
+    df = pd.concat(all_data, ignore_index=True)
+    df["rule"] = clean_rule_name(df["rule_raw"])
+    
+    # Aggregate in case a rule ran multiple times (e.g., parameter sweep)
+    summary = df.groupby("rule").agg(
+        max_rss_mb=("max_rss", "max"),
+        wall_time_min=("s", lambda x: x.max() / 60.0),
+        cpu_time_min=("cpu_time", lambda x: x.max() / 60.0),
+        mean_load=("mean_load", "mean")
+    ).reset_index()
 
     os.makedirs(output_dir, exist_ok=True)
-    models = {}
-    report_rows = []
 
+    # 1. Plotting Actual Resource Usage
     plt.style.use("ggplot")
-    fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6))
 
-    unique_rules = df["rule"].unique()
-    
-    for rule in unique_rules:
-        rule_df = df[df["rule"] == rule].copy()
-        
-        # --- Memory Modeling (Max RSS in MB) ---
-        # Scale X to thousands of cells for easier coefficients
-        x = rule_df["n_obs"] / 1000.0
-        y_mem = rule_df["max_rss"]
-        y_time = rule_df["s"] / 60.0  # Minutes
-        
-        # Calculate Average Cores Used
-        avg_cores = (rule_df["cpu_time"] / rule_df["s"]).mean()
-        recom_cpus = max(1, int(np.ceil(avg_cores * 1.2))) # 20% margin
-        
-        # Fit Linear Model for Memory: mem = base_mb + (slope * n_obs_1k)
-        if len(rule_df["n_obs"].unique()) > 1:
-            slope, base = np.polyfit(x, y_mem, 1)
-            slope, base = max(0, slope), max(0, base) # No negative scaling
-        else:
-            # Fallback for single data point
-            slope = 0
-            base = y_mem.max()
-        
-        # Apply strict minimums
-        base = max(base, 1024)  # At least 1GB base
-        
-        models[rule] = {
-            "base_mb": int(base),
-            "scaling_mb_per_1k": float(slope),
-            "recom_cpus": recom_cpus
-        }
-        
-        # Plotting
-        sns.scatterplot(x=x, y=y_mem, ax=axes[0], label=rule, alpha=0.7)
-        sns.scatterplot(x=x, y=y_time, ax=axes[1], alpha=0.7)
+    # Sort for better visualization
+    summary_mem = summary.sort_values(by="max_rss_mb", ascending=False)
+    sns.barplot(data=summary_mem, x="max_rss_mb", y="rule", ax=axes[0], color="steelblue")
+    axes[0].set_title("Peak Memory Usage by Module")
+    axes[0].set_xlabel("Max RSS (MB)")
+    axes[0].set_ylabel("")
 
-        # For the table
-        est_50k = int(base + (slope * 50))
-        est_100k = int(base + (slope * 100))
-        report_rows.append(f"| `{rule}` | {int(base)} MB | {slope:.1f} MB | **{est_50k/1024:.1f} GB** | **{est_100k/1024:.1f} GB** | {recom_cpus} |")
-
-    # Finalize Plots
-    axes[0].set_title("Empirical Memory Scaling (RAM)")
-    axes[0].set_xlabel("Cells (Thousands)")
-    axes[0].set_ylabel("Max RSS (MB)")
-    axes[0].legend(bbox_to_anchor=(1.05, 1), loc='upper left', fontsize='small')
-
-    axes[1].set_title("Empirical Runtime Scaling")
-    axes[1].set_xlabel("Cells (Thousands)")
-    axes[1].set_ylabel("Wall-clock Time (Minutes)")
+    summary_time = summary.sort_values(by="wall_time_min", ascending=False)
+    sns.barplot(data=summary_time, x="wall_time_min", y="rule", ax=axes[1], color="darkorange")
+    axes[1].set_title("Execution Time by Module")
+    axes[1].set_xlabel("Wall Time (Minutes)")
+    axes[1].set_ylabel("")
 
     plt.tight_layout()
-    plt.savefig(os.path.join(output_dir, "resource_scaling.png"), dpi=300)
+    plt.savefig(os.path.join(output_dir, "run_profiling_summary.png"), dpi=300)
     plt.close()
 
-    # Export JSON for Snakemake `dynamic_mem`
-    with open(os.path.join(output_dir, "resource_models.json"), "w") as f:
-        json.dump(models, f, indent=4)
+    # 2. Markdown Report
+    md_content = "# Analysis Run: Resource Profiling Report\n\n"
+    md_content += "This report summarizes the exact computational resources consumed by each module in this specific analysis run.\n\n"
+    
+    md_content += "| Module | Peak RAM (MB) | Wall Time (Min) | CPU Time (Min) | Mean CPU Load (%) |\n"
+    md_content += "|--------|---------------|-----------------|----------------|-------------------|\n"
+    
+    # Sort alphabetically for the table
+    summary_table = summary.sort_values(by="rule")
+    for _, row in summary_table.iterrows():
+        md_content += f"| `{row['rule']}` | {row['max_rss_mb']:.1f} | {row['wall_time_min']:.2f} | {row['cpu_time_min']:.2f} | {row['mean_load']:.1f} |\n"
 
-    # Generate Markdown Guide
-    md_content = f"""# HPC Resource Sizing Guide
-*Auto-generated by pipeline profiler.*
-
-Based on empirical runs, here is the recommended resource allocation for Slurm. 
-Memory estimations include baseline overhead plus a scaling factor per 1,000 cells. 
-The pipeline automatically applies a 1.25x safety multiplier on top of these estimates to prevent OOM errors.
-
-### Module Resource Profiling
-
-| Module | Base RAM | + RAM / 1k Cells | Est. RAM (50k) | Est. RAM (100k) | Recommended CPUs |
-|--------|----------|------------------|----------------|-----------------|------------------|
-""" + "\n".join(report_rows) + "\n\n![Resource Scaling](resource_scaling.png)\n"
-
-    with open(os.path.join(output_dir, "HPC_Sizing_Report.md"), "w") as f:
+    with open(os.path.join(output_dir, "profiling_report.md"), "w") as f:
         f.write(md_content)
     
-    print(f"Profiler: Report and models generated in {output_dir}/")
+    # Optionally save raw aggregated data for your records
+    summary.to_csv(os.path.join(output_dir, "aggregated_metrics.csv"), index=False)
+    print(f"Profiler: Analysis-specific report generated in {output_dir}/")
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="HPC Profiling Engine")
-    subparsers = parser.add_subparsers(dest="command")
-
-    parser_update = subparsers.add_parser("update")
-    parser_update.add_argument("--benchmarks", required=True, help="Path to benchmark directory")
-    parser_update.add_argument("--n_obs", type=int, required=True, help="Number of cells")
-    parser_update.add_argument("--db", default="historical_profiling_db.csv")
-
-    parser_report = subparsers.add_parser("report")
-    parser_report.add_argument("--db", default="historical_profiling_db.csv")
-    parser_report.add_argument("--outdir", default="docs/getting-started")
+    parser = argparse.ArgumentParser(description="HPC Profiling Engine - Analysis Specific")
+    parser.add_argument("command", choices=["summarize"], help="Command to run")
+    parser.add_argument("--benchmarks", required=True, help="Path to benchmark directory")
+    parser.add_argument("--outdir", required=True, help="Output directory for reports")
 
     args = parser.parse_args()
 
-    if args.command == "update":
-        update_db(args.benchmarks, args.n_obs, args.db)
-    elif args.command == "report":
-        generate_report(args.db, args.outdir)
+    if args.command == "summarize":
+        summarize_run(args.benchmarks, args.outdir)
