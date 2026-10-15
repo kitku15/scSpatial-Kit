@@ -242,21 +242,28 @@ def run_condition_ccc_pipeline(
         _save_plots(comp_dir, lr_res)
 
         logger.info(f"Inferring TF activities for {comp_name}...")
-    
+
         # Robust retry mechanism for Zenodo downloads
         import time
+
         max_retries = 5
         net = None
         for attempt in range(max_retries):
             try:
-                net = dc.op.collectri(organism=organism, remove_complexes=False, verbose=False)
+                net = dc.op.collectri(
+                    organism=organism, remove_complexes=False, verbose=False
+                )
                 break
             except Exception as e:
                 if attempt < max_retries - 1:
-                    logger.warning(f"Zenodo download failed (Attempt {attempt + 1}/{max_retries}). Retrying in 10s... Error: {e}")
+                    logger.warning(
+                        f"Zenodo download failed (Attempt {attempt + 1}/{max_retries}). Retrying in 10s... Error: {e}"
+                    )
                     time.sleep(10)
                 else:
-                    logger.error(f"Failed to download CollecTRI network after {max_retries} attempts.")
+                    logger.error(
+                        f"Failed to download CollecTRI network after {max_retries} attempts."
+                    )
                     raise e
         dea_wide = (
             dea_df[[groupby, "stat"]]

@@ -5,6 +5,8 @@
     
     To avoid false-positive inflation common in single-cell hypothesis testing, this module operates on the sample-level **pseudobulk** count matrices generated in Module 7 and runs **PyDESeq2**, applying negative binomial generalized linear models with empirical Bayes dispersion estimation and log2 fold change shrinkage.
 
+    To add: 9c Gene signature analysis, txt files or list genes in config, mention output plots
+
 ## Parameters
 
 | Parameter | Type | Default | Description |

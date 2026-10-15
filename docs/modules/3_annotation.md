@@ -5,6 +5,10 @@
     
     After assigning identities, it performs comprehensive **Differential Expression (DE) Analysis** across clusters using Wilcoxon rank-sum tests to extract statistically significant marker genes, generating summary tables, dotplots, per-sample spatial diagnostic plots, and per-cluster tables for downstream web visualization.
 
+    If you want to skip the automated cell type annotation methods available and prefer to use your own annotations, scroll down for the explanation on how to do this!
+
+    To do: add details on option to add HVG exclusion txt file (for both module 2 and 9 PCA)
+
 ---
 
 ## Parameters
@@ -125,3 +129,10 @@ Running Module 3 adds the following metadata and layers to `adata.h5ad`:
     * `'{annotation_col}_colors'`: Hex color palettes generated dynamically for consistent visualization across plots.
 
 ## Core Libraries & Functions Used
+ fill this in 
+
+
+## Using my own Annotations 
+- add the annotation column in adata.obs in the adata located here: `analysis_{analysis_name}/2_DimensionReduction/adata.h5ad`
+- set all these parameters in the config to False: `CellTypist_anno`, `ScType_anno` 
+- put down the new column in adata.obs for the `chosen_cluster` parameter. 

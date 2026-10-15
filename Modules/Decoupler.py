@@ -7,7 +7,6 @@ from pathlib import Path
 
 import decoupler as dc
 import matplotlib.pyplot as plt
-import numpy as np
 import scanpy as sc
 import scipy.cluster.hierarchy as sch
 import squidpy as sq

@@ -8,6 +8,7 @@ from pathlib import Path
 
 logger = getLogger(__name__)
 
+
 def generate_pseudobulk(
     module_dir: Path,
     input_adata_path: str,
@@ -15,13 +16,15 @@ def generate_pseudobulk(
     groupby_key: str,
     min_cells: int = 10,
     min_counts: int = 1000,
-    min_prop: float = 0.2
+    min_prop: float = 0.2,
 ):
     """Aggregates single-cell data into pseudobulk representations."""
     module_dir.mkdir(parents=True, exist_ok=True)
     adata = sc.read_h5ad(input_adata_path)
-    
-    logger.info(f"Generating pseudobulk AnnData grouped by {sample_key} and {groupby_key}...")
+
+    logger.info(
+        f"Generating pseudobulk AnnData grouped by {sample_key} and {groupby_key}..."
+    )
     try:
         psbulk = dc.pp.pseudobulk(
             adata,
@@ -62,7 +65,7 @@ def generate_pseudobulk(
 
         psbulk_path = module_dir / "pseudobulk.h5ad"
         psbulk.write_h5ad(psbulk_path)
-        
+
         logger.info(
             f"Pseudobulk data successfully generated and saved to {psbulk_path} "
             f"({psbulk.n_obs} valid pseudobulk samples remaining)."

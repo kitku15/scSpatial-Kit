@@ -15,12 +15,15 @@ REMOTE_PREFIX = "data_pCosMx_new"  # Target folder name in R2
 MAX_WORKERS = 20
 # =========================================================
 
+
 def load_secrets(filepath):
     """Reads KEY=VALUE pairs from a text file, ignoring comments and blanks."""
     secrets = {}
     if not os.path.exists(filepath):
-        raise FileNotFoundError(f"Secrets file not found: {filepath}. Please create it with ACCOUNT_ID, ACCESS_KEY_ID, and SECRET_ACCESS_KEY.")
-    
+        raise FileNotFoundError(
+            f"Secrets file not found: {filepath}. Please create it with ACCOUNT_ID, ACCESS_KEY_ID, and SECRET_ACCESS_KEY."
+        )
+
     with open(filepath, "r") as f:
         for line in f:
             line = line.strip()
@@ -29,6 +32,7 @@ def load_secrets(filepath):
                     key, val = line.split("=", 1)
                     secrets[key.strip()] = val.strip()
     return secrets
+
 
 def get_content_type(local_path):
     content_type, _ = mimetypes.guess_type(local_path)
@@ -59,7 +63,6 @@ def upload_file(s3, local_path):
 
 
 def upload_folder(account_id, access_key, secret_key):
-
     endpoint_url = f"https://{account_id}.r2.cloudflarestorage.com"
 
     print(f"Connecting to Cloudflare R2: {endpoint_url}...")
@@ -88,25 +91,19 @@ def upload_folder(account_id, access_key, secret_key):
 
     total_files = len(files_to_upload)
 
-    print(
-        f"Found {total_files} files in {LOCAL_FOLDER}."
-    )
-    print(
-        f"Uploading with {MAX_WORKERS} simultaneous uploads...\n"
-    )
+    print(f"Found {total_files} files in {LOCAL_FOLDER}.")
+    print(f"Uploading with {MAX_WORKERS} simultaneous uploads...\n")
 
     completed = 0
     failed = []
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-
         futures = {
             executor.submit(upload_file, s3, local_path): local_path
             for local_path in files_to_upload
         }
 
         for future in as_completed(futures):
-
             local_path = futures[future]
 
             try:
@@ -114,22 +111,14 @@ def upload_folder(account_id, access_key, secret_key):
 
                 completed += 1
 
-                print(
-                    f"[{completed}/{total_files}] Uploaded: "
-                    f"{remote_path}"
-                )
+                print(f"[{completed}/{total_files}] Uploaded: {remote_path}")
 
             except Exception as e:
-
                 failed.append((local_path, str(e)))
 
                 completed += 1
 
-                print(
-                    f"[{completed}/{total_files}] "
-                    f"❌ Failed: {local_path}\n"
-                    f"   {e}"
-                )
+                print(f"[{completed}/{total_files}] ❌ Failed: {local_path}\n   {e}")
 
     print("\n========================================")
     print("Upload complete")
@@ -150,13 +139,19 @@ def upload_folder(account_id, access_key, secret_key):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Upload analysis files to Cloudflare R2")
-    parser.add_argument("--secrets", default="r2_secrets.txt", help="Path to the text file containing R2 credentials")
+    parser = argparse.ArgumentParser(
+        description="Upload analysis files to Cloudflare R2"
+    )
+    parser.add_argument(
+        "--secrets",
+        default="r2_secrets.txt",
+        help="Path to the text file containing R2 credentials",
+    )
     args = parser.parse_args()
 
     # Load credentials from the text file
     creds = load_secrets(args.secrets)
-    
+
     # Verify the required keys are present
     required_keys = ["ACCOUNT_ID", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"]
     for k in required_keys:
@@ -167,5 +162,5 @@ if __name__ == "__main__":
     upload_folder(
         account_id=creds["ACCOUNT_ID"],
         access_key=creds["ACCESS_KEY_ID"],
-        secret_key=creds["SECRET_ACCESS_KEY"]
+        secret_key=creds["SECRET_ACCESS_KEY"],
     )

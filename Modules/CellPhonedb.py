@@ -78,7 +78,9 @@ def microenvironment_split(
     microenv_nghbr_key = "spatial_neighbors"
 
     if microenv_key in adata.obs.columns:
-        logger.info(f"'{microenv_key}' already exists in AnnData. Using global definition to ensure Web Tool sync.")
+        logger.info(
+            f"'{microenv_key}' already exists in AnnData. Using global definition to ensure Web Tool sync."
+        )
     else:
         if "niche_composition" in adata.obsm:
             logger.info(

@@ -61,10 +61,10 @@ class RuntimeTracker:
     def save(self, record):
         """Appends a single runtime record safely to a CSV file."""
         import fcntl
-        
+
         file_exists = self.output_path.exists()
         df = pd.DataFrame([record])
-        
+
         with open(self.output_path, "a") as f:
             try:
                 # Acquire exclusive lock to prevent HPC race conditions

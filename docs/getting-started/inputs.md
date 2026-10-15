@@ -19,6 +19,9 @@ The pipeline natively supports standard Xenium output bundles. Point it to the d
 * `cells.csv.gz`
 * `cell_boundaries.parquet` (or `cell_boundaries.csv.gz`)
 
+
+To do: Morphology ome renaming issues in never versions of Xenium datasets need to be renamed to work. Thats fine we could either have script that checks all raw datasets are in correct format or clarify in documentation
+
 ---
 
 ## What if my dataset is from another platform? 

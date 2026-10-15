@@ -833,11 +833,15 @@ def run_dimension_reduction(
     logger.info("Generating global spatial microenvironments for downstream modules...")
     microenv_key = "spatial_microenvironment"
     microenv_nghbr_key = "spatial_neighbors"
-    
-    lib_key = scviva_sample_key if (scviva_sample_key and scviva_sample_key in adata.obs.columns) else None
+
+    lib_key = (
+        scviva_sample_key
+        if (scviva_sample_key and scviva_sample_key in adata.obs.columns)
+        else None
+    )
     if not lib_key and "_scviva_dummy_sample" in adata.obs.columns:
         lib_key = "_scviva_dummy_sample"
-        
+
     try:
         if "niche_composition" in adata.obsm:
             logger.info("Using 'niche_composition' for spatial microenvironments...")
@@ -848,7 +852,9 @@ def run_dimension_reduction(
                 key_added=microenv_nghbr_key,
             )
         else:
-            logger.info("Using physical spatial coordinates for spatial microenvironments...")
+            logger.info(
+                "Using physical spatial coordinates for spatial microenvironments..."
+            )
             if not lib_key:
                 adata.obs["_temp_lib"] = "1"
                 lib_key = "_temp_lib"
@@ -867,9 +873,11 @@ def run_dimension_reduction(
             resolution=0.5,
             neighbors_key=microenv_nghbr_key,
             key_added=microenv_key,
-            flavor="igraph"
+            flavor="igraph",
         )
-        logger.info(f"Successfully generated {adata.obs[microenv_key].nunique()} global spatial microenvironments.")
+        logger.info(
+            f"Successfully generated {adata.obs[microenv_key].nunique()} global spatial microenvironments."
+        )
     except Exception as e:
         logger.warning(f"Failed to generate global spatial microenvironments: {e}")
         adata.obs[microenv_key] = "Unknown"

@@ -104,7 +104,7 @@ class DimensionReductionConfig(BaseModel):
     umap_latent: str = "X_pca"
     dot_size: float = 5.0
     exclude_genes_file: Optional[str] = None
-    
+
     # scVI / scVIVA
     use_scviva: bool = False
     scviva_layer: str = "counts"
@@ -138,7 +138,7 @@ class DEParamsConfig(BaseModel):
 class AnnotateConfig(BaseModel):
     chosen_cluster: str
     plot: bool = True
-    
+
     CellTypist_anno: bool = True
     CellTypist_mode: str = "All"
     CellTypist_model: str = "Cells_Intestinal_Tract"
@@ -146,7 +146,7 @@ class AnnotateConfig(BaseModel):
     CellTypist_train: bool = False
     CellTypist_train_data: str = ""
     CellTypist_train_labels: str = ""
-    
+
     ScType_anno: bool = True
     ScType_mode: str = "All"
     ScType_tissue: str = "Intestine"
@@ -248,6 +248,7 @@ class DEAnalysisConfig(BaseModel):
         description="Path to a text file containing genes to exclude before PCA (one gene per line).",
     )
 
+
 class PseudobulkConfig(BaseModel):
     groupby_key: str
     min_cells: int = 10
@@ -258,6 +259,7 @@ class PseudobulkConfig(BaseModel):
 class SignatureScoringConfig(BaseModel):
     groupby_key: str
     signatures: dict[str, str | list[str]]
+
 
 class GSEAConfig(BaseModel):
     databases: list[str] = ["MSigDB_Hallmark_2020", "KEGG_2021_Human", "Reactome_2022"]
