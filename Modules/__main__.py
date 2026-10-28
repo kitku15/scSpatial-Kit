@@ -340,6 +340,7 @@ if __name__ == "__main__":
                     module_2_name, module_2_dir = get_module(2)
                     dr_settings = settings["modules"]["DimensionReduction"]
 
+                    module_2_dir.mkdir(parents=True, exist_ok=True)
                     with open(module_2_dir / "parameters.json", "w") as f:
                         json.dump(dr_settings, f, indent=4, default=str)
 
@@ -394,6 +395,7 @@ if __name__ == "__main__":
                     module_3_name, module_3_dir = get_module(3)
                     anno_settings = settings["modules"]["Annotate"]
 
+                    module_3_dir.mkdir(parents=True, exist_ok=True)
                     with open(module_3_dir / "parameters.json", "w") as f:
                         json.dump(anno_settings, f, indent=4, default=str)
 
@@ -833,6 +835,7 @@ if __name__ == "__main__":
                     _, module_5_dir = get_module(5)
                     decoupler_settings = settings["modules"]["Decoupler"]
 
+                    module_7_dir.mkdir(parents=True, exist_ok=True)
                     with open(module_7_dir / "parameters.json", "w") as f:
                         json.dump(decoupler_settings, f, indent=4, default=str)
 
