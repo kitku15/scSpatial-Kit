@@ -1,4 +1,3 @@
-import hashlib
 import math
 import warnings
 from logging import getLogger
@@ -19,22 +18,23 @@ logger = getLogger(__name__)
 
 
 def get_dynamic_palette(adata: AnnData, column_name: str) -> Dict[str, str]:
-    """Generates a consistent color palette based on string hashing."""
+    """Generates a distinct color palette by assigning colors in sorted category order."""
     categories = adata.obs[column_name].unique()
     base_colors = list(sc.pl.palettes.default_102)
+    grey_labels = ["unknown", "low confidence", "nan"]
     palette_dict = {}
 
+    # Grey for missing / unassigned labels
     for cat in categories:
-        if pd.isna(cat):
+        if pd.isna(cat) or str(cat).lower() in grey_labels:
             palette_dict[cat] = "#d3d3d3"
-            continue
 
-        cat_str = str(cat)
-        if cat_str.lower() in ["unknown", "low confidence", "nan"]:
-            palette_dict[cat] = "#d3d3d3"
-        else:
-            hash_int = int(hashlib.md5(cat_str.encode("utf-8")).hexdigest(), 16)
-            palette_dict[cat] = base_colors[hash_int % len(base_colors)]
+    # Sequential assignment avoids the collisions hash-based assignment produced
+    named = sorted(
+        (cat for cat in categories if cat not in palette_dict), key=lambda c: str(c)
+    )
+    for i, cat in enumerate(named):
+        palette_dict[cat] = base_colors[i % len(base_colors)]
 
     return palette_dict
 
@@ -72,16 +72,23 @@ def plot_celltypecomp(
     # Drop columns that are now all zero (removes from legend too)
     filtered_matrix = filtered_matrix.loc[:, (filtered_matrix > 0).any(axis=0)]
 
-    # Generate enough distinct colors (UPDATED for Matplotlib 3.7+)
+    # Generate enough distinct colors (tab20 repeats colors beyond 20 types)
     n_types = filtered_matrix.shape[1]
-    cmap = mpl.colormaps["tab20"]  # Modern way to call the colormap
-    colors = cmap(np.linspace(0, 1, n_types))
+    if n_types <= len(sc.pl.palettes.default_102):
+        colors = list(sc.pl.palettes.default_102[:n_types])
+    else:
+        cmap = mpl.colormaps["gist_ncar"]
+        colors = cmap(np.linspace(0, 1, n_types))
 
     # Plot
     _ = filtered_matrix.plot(kind="bar", stacked=True, figsize=(14, 6), color=colors)
 
     plt.legend(
-        bbox_to_anchor=(1.01, 1), loc="upper left", title="Cell-Level Predictions"
+        bbox_to_anchor=(1.01, 1),
+        loc="upper left",
+        title="Cell-Level Predictions",
+        ncol=2 if n_types > 25 else 1,
+        fontsize="small",
     )
 
     plt.title(
