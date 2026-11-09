@@ -44,6 +44,8 @@ def _build_sample_aware_spatial_graph(
             adata_sub,
             bandwidth=bandwidth,
             cutoff=cutoff,
+            # LIANA's default of 100 is more than very small samples have
+            max_neighbours=min(100, adata_sub.n_obs - 1),
             kernel="gaussian",
             set_diag=True,
             spatial_key=spatial_key,

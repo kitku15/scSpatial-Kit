@@ -311,21 +311,48 @@ def run_qc(data_type, module_dir, zarr_path, batch_key, sample_key, qc_config):
             if qc_config.proseg_cell_id_col in adata_proseg.obs
             else adata_proseg.obs_names.astype(str)
         )
-        adata_proseg.obs_names = proseg_ids.str.replace(
-            r"\.0$", "", regex=True
-        ).str.replace(r"^c_\d+_", "", regex=True)
+        proseg_ids = proseg_ids.str.replace(r"\.0$", "", regex=True)
 
-        orig_ids = (
-            adata.obs[qc_config.original_cell_id_col].astype(str)
-            if qc_config.original_cell_id_col in adata.obs
-            else adata.obs_names.astype(str)
-        )
-        adata.obs_names = orig_ids.str.replace(r"\.0$", "", regex=True).str.replace(
-            r"^c_\d+_", "", regex=True
-        )
+        # CosMx: Proseg IDs are c_{slide}_{fov}_{cell}, while the original index may
+        # be ordered cell_fov. Build "{fov}_{cell}" on both sides so they can't swap.
+        cosmx_parts = proseg_ids.str.extract(r"^c_\d+_(\d+)_(\d+)$")
+        if (
+            data_type == "CosMx"
+            and cosmx_parts.notna().all(axis=None)
+            and {"fov", "cell_ID"}.issubset(adata.obs.columns)
+        ):
+            logger.info("Matching CosMx cells on fov + cell_ID.")
+            adata_proseg.obs_names = (cosmx_parts[0] + "_" + cosmx_parts[1]).values
+            adata.obs_names = (
+                adata.obs["fov"].astype(int).astype(str)
+                + "_"
+                + adata.obs["cell_ID"].astype(int).astype(str)
+            ).values
+        else:
+            adata_proseg.obs_names = proseg_ids.str.replace(
+                r"^c_\d+_", "", regex=True
+            ).values
+
+            orig_ids = (
+                adata.obs[qc_config.original_cell_id_col].astype(str)
+                if qc_config.original_cell_id_col in adata.obs
+                else adata.obs_names.astype(str)
+            )
+            adata.obs_names = orig_ids.str.replace(r"\.0$", "", regex=True).str.replace(
+                r"^c_\d+_", "", regex=True
+            )
 
         common_cells = adata_proseg.obs_names.intersection(adata.obs_names)
-        logger.info(f"Overlap: {len(common_cells)} cells between Original and Proseg.")
+        frac = len(common_cells) / max(adata_proseg.n_obs, 1)
+        logger.info(
+            f"Overlap: {len(common_cells)} cells between Original and Proseg "
+            f"({frac:.0%} of Proseg cells)."
+        )
+        if frac < 0.5:
+            logger.warning(
+                "Less than half of the Proseg cells matched the original table - "
+                "check that the cell ID formats agree."
+            )
 
         if len(common_cells) > 0:
             adata_proseg = adata_proseg[common_cells].copy()

@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore")
 logger = logging.getLogger(__name__)
 
 # Hardware constants
-COSMX_PIXEL_SIZE_UM = 0.12
+COSMX_PIXEL_SIZE_UM = 0.12028
 
 
 class MuSpanGeometryError(Exception):
@@ -98,15 +98,15 @@ def _get_polygon_coords(poly: Polygon) -> Optional[np.ndarray]:
     """Safely extracts exterior coordinates from a Shapely polygon."""
     if not poly.is_valid:
         poly = make_valid(poly)
-        if poly.geom_type == "MultiPolygon":
-            poly = max(poly.geoms, key=lambda a: a.area)
-        elif poly.geom_type == "GeometryCollection":
-            polys = [geom for geom in poly.geoms if geom.geom_type == "Polygon"]
-            if not polys:
-                return None
-            poly = max(polys, key=lambda a: a.area)
 
-    if poly.area <= 0:
+    # Proseg can return valid multi-part cells; keep the largest piece
+    if poly.geom_type in ("MultiPolygon", "GeometryCollection"):
+        polys = [geom for geom in poly.geoms if geom.geom_type == "Polygon"]
+        if not polys:
+            return None
+        poly = max(polys, key=lambda a: a.area)
+
+    if poly.geom_type != "Polygon" or poly.area <= 0:
         return None
 
     coords = np.array(poly.exterior.coords)
@@ -228,7 +228,7 @@ def CosMx_to_domain(
                 if poly_coords is None:
                     continue
 
-                poly_coords *= COSMX_PIXEL_SIZE_UM
+                # Proseg polygons are already in um, unlike the CosMx pixel values
                 gcx, gcy = np.mean(poly_coords[:, 0]), np.mean(poly_coords[:, 1])
                 c_type = cell_id_to_type.get((str(current_fov), cid_str), "Unknown")
 

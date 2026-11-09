@@ -30,6 +30,24 @@ def _serialize_matrix(matrix: np.ndarray) -> List[List[float]]:
     return np.nan_to_num(matrix, nan=0.0).tolist()
 
 
+def _plain_co_occurrence_titles(fig, clusters: List[str]) -> None:
+    """Replaces squidpy's co-occurrence panel titles with plain-text ones.
+
+    squidpy titles each panel $\\frac{p(exp|<cluster>)}{p(exp)}$ without escaping
+    the name, so mathtext chokes on labels such as "CD8_T_NK" ("Double
+    subscript" at savefig) and silently drops spaces. Plain text avoids both.
+    """
+    # Longest first, so "T cells" does not match inside "T cells CD4 CD8"
+    by_length = sorted((str(c) for c in clusters), key=len, reverse=True)
+    for ax in fig.axes:
+        title = ax.get_title()
+        for c in by_length:
+            if f"p(exp|{c})" in title:
+                # "\\$" keeps a literal $ from opening a mathtext block
+                ax.set_title(f"p(exp | {c}) / p(exp)".replace("$", r"\$"))
+                break
+
+
 def _compute_and_plot_centrality(
     adata_sample: AnnData,
     cluster_name: str,
@@ -105,6 +123,7 @@ def _compute_and_plot_co_occurrence(
             clusters=valid_clusters_sub,
             figsize=figsize,
         )
+        _plain_co_occurrence_titles(plt.gcf(), valid_clusters_sub)
         plt.savefig(
             sample_dir / f"co_occurrence_{sample}.png", dpi=300, bbox_inches="tight"
         )

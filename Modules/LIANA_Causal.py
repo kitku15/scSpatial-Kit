@@ -306,6 +306,10 @@ def run_condition_ccc_pipeline(
             lr_stats = lr_stats.sort_values(
                 "interaction_stat", ascending=False, key=abs
             ).dropna(subset=["interaction_stat"])
+            # One score per receptor: keep its strongest ligand pair. Without this,
+            # to_dict() keeps the last duplicate, i.e. the weakest (and possibly
+            # opposite-signed) interaction after the sort above.
+            lr_stats = lr_stats.drop_duplicates(subset="receptor", keep="first")
             input_scores = {
                 k: v
                 for i, (k, v) in enumerate(
