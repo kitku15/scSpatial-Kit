@@ -1,3 +1,4 @@
+import numpy as np
 from Modules.QualityControl import filter_and_normalize
 from Modules.config import QCConfig
 
@@ -37,3 +38,44 @@ def test_filter_and_normalize_preserves_raw_counts(mock_adata):
     # Check if the layers contract was fulfilled
     assert "counts" in filtered_adata.layers, "Raw counts layer was not preserved!"
     assert filtered_adata.raw is not None, ".raw was not populated!"
+
+
+def test_assign_regions_priority_and_unassigned(mock_adata):
+    """Cells get the region they fall in; Exclude beats overlapping shapes."""
+    from Modules.QualityControl import assign_regions
+
+    def square(x0, y0, x1, y1, cls, shape_id, generated=False):
+        props = {"class": cls, "biopsy_id": "B1", "shape_id": shape_id}
+        if generated:
+            props["generated"] = "rest of the biopsy outline"
+        coords = [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]
+        return {
+            "type": "Feature",
+            "geometry": {"type": "Polygon", "coordinates": coords},
+            "properties": props,
+        }
+
+    features = [
+        square(0, 0, 100, 100, "Subepithelium", "rest", generated=True),
+        square(0, 0, 50, 50, "Gland-rich", "g1"),
+        square(0, 0, 20, 20, "Exclude", "x1"),
+    ]
+    coords = np.array(
+        [[10, 10], [30, 30], [80, 80], [500, 500]] + [[900, 900]] * 6, dtype=float
+    )
+    mock_adata.obsm["spatial"] = coords
+    cfg = {"spatial_key": "spatial"}
+
+    adata, poly_df = assign_regions(mock_adata, features, cfg)
+
+    assert list(adata.obs["roi_class"][:4]) == [
+        "Exclude",
+        "Gland-rich",
+        "Subepithelium",
+        "Unassigned",
+    ]
+    assert adata.obs["roi_shape_id"].iloc[1] == "g1"
+    assert len(poly_df) == 3
+    assert len(adata.uns["roi_class_colors"]) == len(
+        adata.obs["roi_class"].cat.categories
+    )

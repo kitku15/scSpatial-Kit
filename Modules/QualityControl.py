@@ -164,6 +164,10 @@ def export_web_metrics(module_dir, adata, cfg, qc_config):
                 cfg["area_col"]
             ].replace(0, np.nan)
 
+        for col in ("roi_class", "roi_biopsy_id"):
+            if col in adata.obs.columns:
+                df_qc[col] = adata.obs[col].astype(str)
+
         df_qc.to_csv(module_dir / "qc_metrics.csv", index=False)
         logger.info("Successfully exported QC metrics.")
     except Exception as e:
@@ -266,6 +270,387 @@ def plot_spatial_qc(module_dir, adata, cfg):
     )
     fig.savefig(
         module_dir / "Area_scatter.png", dpi=300, facecolor="white", bbox_inches="tight"
+    )
+    plt.close(fig)
+
+
+# ==========================================
+# 2b. Region (ROI) QC from GeoJSON annotations
+# ==========================================
+
+UNASSIGNED = "Unassigned"
+
+
+def _get_cell_coords(adata, cfg):
+    """Returns an (n_obs, 2) array of cell centroids in the native (µm) frame."""
+    for key in (cfg["spatial_key"], "spatial", "global"):
+        if key in adata.obsm:
+            return np.asarray(adata.obsm[key])[:, :2].astype(float)
+    if {"x_centroid", "y_centroid"}.issubset(adata.obs.columns):
+        return adata.obs[["x_centroid", "y_centroid"]].to_numpy(dtype=float)
+    raise KeyError("No spatial coordinates found for region assignment.")
+
+
+def load_roi_features(geojson_path, match_col, sample_id):
+    """Returns the GeoJSON features belonging to this sample.
+
+    Tries an exact match on `match_col` first, then a substring match in either
+    direction (e.g. zarr name contains the region folder name), as long as it
+    resolves to a single sample.
+    """
+    with open(geojson_path) as f:
+        features = json.load(f).get("features", [])
+
+    def val(ft):
+        return str((ft.get("properties") or {}).get(match_col, "") or "")
+
+    selected = [ft for ft in features if val(ft) == sample_id]
+    if not selected and sample_id:
+        partial = [
+            ft
+            for ft in features
+            if val(ft) and (val(ft) in sample_id or sample_id in val(ft))
+        ]
+        matched_ids = {val(ft) for ft in partial}
+        if len(matched_ids) == 1:
+            logger.info(
+                f"ROI: partial match of '{sample_id}' to '{matched_ids.pop()}'."
+            )
+            selected = partial
+        elif len(matched_ids) > 1:
+            logger.warning(
+                f"ROI: '{sample_id}' partially matches several samples "
+                f"({sorted(matched_ids)}); set roi_sample_id explicitly."
+            )
+
+    logger.info(
+        f"ROI: {len(selected)} of {len(features)} shapes belong to sample '{sample_id}'."
+    )
+    return selected
+
+
+def assign_regions(
+    adata, features, cfg, class_col="class", priority_classes=("Exclude",)
+):
+    """Assigns each cell centroid to one annotated region.
+
+    Adds obs columns roi_class / roi_biopsy_id / roi_shape_id. When a cell falls
+    in several shapes: priority classes (e.g. Exclude) win, then hand-drawn
+    shapes over generated ones (the "rest of biopsy" fill), then the smallest shape.
+    Returns (adata, poly_df) where poly_df describes every shape.
+    """
+    import shapely
+    from shapely.errors import ShapelyError
+    from shapely.geometry import shape
+
+    geoms, rows = [], []
+    for ft in features:
+        try:
+            g = shape(ft["geometry"])
+        except (KeyError, TypeError, ValueError, AttributeError, ShapelyError) as e:
+            logger.warning(f"ROI: skipping invalid geometry: {e}")
+            continue
+        if not g.is_valid:
+            g = g.buffer(0)
+        if g.is_empty:
+            continue
+        p = ft.get("properties") or {}
+        geoms.append(g)
+        rows.append(
+            {
+                "roi_class": str(p.get(class_col, UNASSIGNED)),
+                "roi_biopsy_id": str(p.get("biopsy_id", "NA")),
+                "roi_shape_id": str(p.get("shape_id", f"shape_{len(rows)}")),
+                "generated": bool(p.get("generated")),
+                "color": p.get("class_color"),
+                "area_um2": g.area,
+            }
+        )
+    poly_df = pd.DataFrame(
+        rows,
+        columns=[
+            "roi_class",
+            "roi_biopsy_id",
+            "roi_shape_id",
+            "generated",
+            "color",
+            "area_um2",
+        ],
+    )
+    poly_df["geometry"] = geoms
+
+    n = adata.n_obs
+    cls = np.full(n, UNASSIGNED, dtype=object)
+    bio = np.full(n, UNASSIGNED, dtype=object)
+    sid = np.full(n, UNASSIGNED, dtype=object)
+
+    if geoms:
+        coords = _get_cell_coords(adata, cfg)
+        tree = shapely.STRtree(geoms)
+        pt_idx, poly_idx = tree.query(shapely.points(coords), predicate="within")
+        if len(pt_idx):
+            hits = pd.DataFrame({"cell": pt_idx, "poly": poly_idx})
+            is_priority = poly_df["roi_class"].isin(list(priority_classes)).to_numpy()
+            is_generated = poly_df["generated"].to_numpy()
+            hits["rank"] = np.where(
+                is_priority[poly_idx], 0, np.where(is_generated[poly_idx], 2, 1)
+            )
+            hits["area"] = poly_df["area_um2"].to_numpy()[poly_idx]
+            n_multi = int((hits["cell"].value_counts() > 1).sum())
+            if n_multi:
+                logger.info(
+                    f"ROI: {n_multi} cells fell in overlapping shapes (resolved by priority)."
+                )
+            best = hits.sort_values(["cell", "rank", "area"]).drop_duplicates("cell")
+            c, pidx = best["cell"].to_numpy(), best["poly"].to_numpy()
+            cls[c] = poly_df["roi_class"].to_numpy()[pidx]
+            bio[c] = poly_df["roi_biopsy_id"].to_numpy()[pidx]
+            sid[c] = poly_df["roi_shape_id"].to_numpy()[pidx]
+
+    present = sorted(set(cls) - {UNASSIGNED})
+    categories = present + [UNASSIGNED]
+    adata.obs["roi_class"] = pd.Categorical(cls, categories=categories)
+    adata.obs["roi_biopsy_id"] = pd.Categorical(bio)
+    adata.obs["roi_shape_id"] = pd.Categorical(sid)
+
+    # Colours in scanpy's convention so downstream plots reuse them
+    color_map = (
+        poly_df.dropna(subset=["color"])
+        .drop_duplicates("roi_class")
+        .set_index("roi_class")["color"]
+    )
+    fallback = sns.color_palette("tab20", len(categories)).as_hex()
+    adata.uns["roi_class_colors"] = [
+        "#bdbdbd" if c == UNASSIGNED else color_map.get(c, fallback[i])
+        for i, c in enumerate(categories)
+    ]
+
+    counts = adata.obs["roi_class"].value_counts()
+    logger.info("ROI cells per class:\n" + counts.to_string())
+    pct_unassigned = 100 * counts.get(UNASSIGNED, 0) / max(n, 1)
+    logger.info(f"ROI: {pct_unassigned:.1f}% of cells are outside every shape.")
+    if geoms and pct_unassigned > 50:
+        logger.warning(
+            "ROI: more than half of the cells are unassigned - check that the GeoJSON "
+            "and cell coordinates use the same frame (see regions/region_overlay.png)."
+        )
+    return adata, poly_df
+
+
+def _roi_palette(adata):
+    cats = list(adata.obs["roi_class"].cat.categories)
+    return dict(zip(cats, adata.uns.get("roi_class_colors", [])))
+
+
+def _nucleus_signal(adata, cfg):
+    if cfg["has_dapi"] and "Mean.DAPI" in adata.obs.columns:
+        return adata.obs["Mean.DAPI"], "Mean DAPI"
+    return (
+        adata.obs["nucleus_area"] / adata.obs[cfg["area_col"]].replace(0, np.nan),
+        "Nucleus ratio",
+    )
+
+
+def _qc_pass_mask(adata, qc_config, cfg):
+    """Boolean mask of cells that pass the same thresholds as filter_and_normalize."""
+    obs = adata.obs
+    mask = pd.Series(True, index=obs.index)
+    if (
+        cfg["has_dapi"]
+        and qc_config.min_dapi is not None
+        and "Mean.DAPI" in obs.columns
+    ):
+        mask &= obs["Mean.DAPI"] >= qc_config.min_dapi
+    if qc_config.min_area is not None and qc_config.max_area is not None:
+        mask &= obs[cfg["area_col"]].between(qc_config.min_area, qc_config.max_area)
+    if qc_config.min_counts is not None:
+        mask &= obs["total_counts"] >= qc_config.min_counts
+    if qc_config.min_genes is not None:
+        mask &= obs["n_genes_by_counts"] >= qc_config.min_genes
+    return mask
+
+
+def plot_region_overlay(out_dir, adata, poly_df, cfg):
+    """Cells coloured by region with the shape outlines on top (alignment check)."""
+    coords = _get_cell_coords(adata, cfg)
+    palette = _roi_palette(adata)
+    fig, ax = plt.subplots(figsize=(10, 10), facecolor="white")
+    for cls_name in adata.obs["roi_class"].cat.categories:
+        m = (adata.obs["roi_class"] == cls_name).to_numpy()
+        if m.any():
+            ax.scatter(
+                coords[m, 0],
+                coords[m, 1],
+                s=0.3,
+                c=palette.get(cls_name, "#bdbdbd"),
+                label=f"{cls_name} ({m.sum()})",
+                linewidths=0,
+                rasterized=True,
+            )
+    for g, cls_name in zip(poly_df["geometry"], poly_df["roi_class"]):
+        for poly in getattr(g, "geoms", [g]):
+            x, y = poly.exterior.xy
+            ax.plot(x, y, color=palette.get(cls_name, "black"), linewidth=0.6)
+    ax.set_aspect("equal")
+    ax.invert_yaxis()  # image orientation (y down)
+    ax.set_xlabel("x (µm)")
+    ax.set_ylabel("y (µm)")
+    ax.set_title("Cells by annotated region")
+    ax.legend(markerscale=15, fontsize=8, loc="center left", bbox_to_anchor=(1.01, 0.5))
+    fig.savefig(
+        out_dir / "region_overlay.png", dpi=300, bbox_inches="tight", facecolor="white"
+    )
+    plt.close(fig)
+
+
+def summarize_regions(out_dir, adata, poly_df, cfg, qc_config):
+    """Writes per-region QC tables (by class and by biopsy x class) and per-shape counts."""
+    obs = adata.obs
+    df = pd.DataFrame(
+        {
+            "roi_class": obs["roi_class"].astype(str),
+            "roi_biopsy_id": obs["roi_biopsy_id"].astype(str),
+            "total_counts": obs["total_counts"],
+            "n_genes_by_counts": obs["n_genes_by_counts"],
+            "control_counts": obs["control_counts"],
+            "area": obs[cfg["area_col"]],
+            "nucleus_signal": _nucleus_signal(adata, cfg)[0],
+            "pass_qc": _qc_pass_mask(adata, qc_config, cfg),
+        }
+    )
+
+    def aggregate(keys):
+        g = df.groupby(keys, observed=True)
+        out = pd.DataFrame(
+            {
+                "n_cells": g.size(),
+                "n_pass_qc": g["pass_qc"].sum(),
+                "median_total_counts": g["total_counts"].median(),
+                "mean_total_counts": g["total_counts"].mean(),
+                "median_n_genes": g["n_genes_by_counts"].median(),
+                "mean_n_genes": g["n_genes_by_counts"].mean(),
+                "median_area": g["area"].median(),
+                "median_nucleus_signal": g["nucleus_signal"].median(),
+                "control_pct": 100
+                * g["control_counts"].sum()
+                / g["total_counts"].sum().replace(0, np.nan),
+            }
+        )
+        out["pct_pass_qc"] = 100 * out["n_pass_qc"] / out["n_cells"]
+        # Shape area (overlapping shapes of the same group are counted twice)
+        area = poly_df.groupby(keys)["area_um2"].sum() / 1e6
+        out["region_area_mm2"] = area.reindex(out.index)
+        out["cells_per_mm2"] = out["n_cells"] / out["region_area_mm2"]
+        return out.reset_index()
+
+    aggregate(["roi_class"]).to_csv(
+        out_dir / "region_qc_summary_by_class.csv", index=False
+    )
+    aggregate(["roi_biopsy_id", "roi_class"]).to_csv(
+        out_dir / "region_qc_summary_by_biopsy_class.csv", index=False
+    )
+
+    shape_counts = obs["roi_shape_id"].astype(str).value_counts()
+    shapes = poly_df.drop(columns=["geometry", "color"]).copy()
+    shapes["n_cells"] = shapes["roi_shape_id"].map(shape_counts).fillna(0).astype(int)
+    shapes.to_csv(out_dir / "region_shapes.csv", index=False)
+    logger.info(f"Saved region QC summaries to {out_dir.absolute()}")
+
+
+def plot_region_metrics(out_dir, adata, cfg, qc_config, max_cells_per_class=50000):
+    """Violin and overlaid histogram plots of the QC metrics per region class."""
+    nuc, nuc_label = _nucleus_signal(adata, cfg)
+    df = pd.DataFrame(
+        {
+            "roi_class": adata.obs["roi_class"].astype(str),
+            "total_counts": adata.obs["total_counts"].to_numpy(),
+            "n_genes_by_counts": adata.obs["n_genes_by_counts"].to_numpy(),
+            "area": adata.obs[cfg["area_col"]].to_numpy(),
+            "nucleus_signal": nuc.to_numpy(),
+        }
+    )
+    # Subsample big classes so the KDEs stay fast
+    df = df.groupby("roi_class", group_keys=False).apply(
+        lambda d: d.sample(min(len(d), max_cells_per_class), random_state=0)
+    )
+    palette = _roi_palette(adata)
+    order = [
+        c for c in adata.obs["roi_class"].cat.categories if c in set(df["roi_class"])
+    ]
+
+    metrics = [
+        ("total_counts", "Total transcripts per cell", [qc_config.min_counts]),
+        ("n_genes_by_counts", "Unique genes per cell", [qc_config.min_genes]),
+        ("area", "Cell area", [qc_config.min_area, qc_config.max_area]),
+        ("nucleus_signal", nuc_label, [qc_config.min_dapi] if cfg["has_dapi"] else []),
+    ]
+
+    def upper(series):
+        s = series.dropna()
+        return max(np.percentile(s, 99.5), 1) if len(s) else 1
+
+    # Violins
+    fig, axs = plt.subplots(2, 2, figsize=(max(10, 0.9 * len(order) * 2), 10))
+    axs = axs.ravel()
+    for ax, (col, title, lines) in zip(axs, metrics):
+        sns.violinplot(
+            data=df,
+            x="roi_class",
+            y=col,
+            order=order,
+            hue="roi_class",
+            palette=palette,
+            cut=0,
+            inner="quartile",
+            linewidth=0.6,
+            legend=False,
+            ax=ax,
+        )
+        for v in lines:
+            if v:
+                ax.axhline(v, color="red", linestyle="--", linewidth=1.5)
+        ax.set_ylim(0, upper(df[col]))
+        ax.set_title(title)
+        ax.set_xlabel("")
+        ax.tick_params(axis="x", rotation=60)
+        plt.setp(ax.get_xticklabels(), ha="right")
+    plt.tight_layout()
+    fig.savefig(out_dir / "qc_violin_by_region.png", dpi=300, facecolor="white")
+    plt.close(fig)
+
+    # Overlaid density histograms
+    fig, axs = plt.subplots(1, 4, figsize=(20, 4.5))
+    for ax, (col, title, lines) in zip(axs, metrics):
+        hi = upper(df[col])
+        sns.histplot(
+            data=df,
+            x=col,
+            hue="roi_class",
+            hue_order=order,
+            palette=palette,
+            stat="density",
+            common_norm=False,
+            element="step",
+            fill=False,
+            bins=60,
+            binrange=(0, hi),
+            ax=ax,
+            legend=(ax is axs[-1]),
+        )
+        for v in lines:
+            if v:
+                ax.axvline(v, color="red", linestyle="--", linewidth=1.5)
+        ax.set_xlim(0, hi)
+        ax.set_title(title)
+    leg = axs[-1].get_legend()
+    if leg is not None:
+        sns.move_legend(axs[-1], "center left", bbox_to_anchor=(1.02, 0.5), fontsize=8)
+    plt.tight_layout()
+    fig.savefig(
+        out_dir / "cell_summary_histograms_by_region.png",
+        dpi=300,
+        bbox_inches="tight",
+        facecolor="white",
     )
     plt.close(fig)
 
@@ -374,6 +759,29 @@ def run_qc(data_type, module_dir, zarr_path, batch_key, sample_key, qc_config):
             del adata_proseg, adata_orig_sub
             gc.collect()
 
+    # 2b. Region annotations (before any axis flip, so shapes and cells share a frame)
+    poly_df = None
+    if qc_config.roi_geojson_path:
+        region_dir = module_dir / "regions"
+        region_dir.mkdir(parents=True, exist_ok=True)
+        sample_id = qc_config.roi_sample_id or Path(zarr_path).stem
+        features = load_roi_features(
+            qc_config.roi_geojson_path, qc_config.roi_match_col, sample_id
+        )
+        if features:
+            adata, poly_df = assign_regions(
+                adata,
+                features,
+                cfg,
+                class_col=qc_config.roi_class_col,
+                priority_classes=qc_config.roi_priority_classes,
+            )
+            plot_region_overlay(region_dir, adata, poly_df, cfg)
+        else:
+            logger.warning(
+                f"ROI: no shapes found for '{sample_id}', skipping region QC."
+            )
+
     # 3. Keys and Axes
     slide_name = Path(zarr_path).stem
     for key in [batch_key, sample_key]:
@@ -426,6 +834,18 @@ def run_qc(data_type, module_dir, zarr_path, batch_key, sample_key, qc_config):
     export_web_metrics(module_dir, adata, cfg, qc_config)
     plot_metrics(module_dir, adata, cfg, qc_config)
     plot_spatial_qc(module_dir, adata, cfg)
+
+    if poly_df is not None:
+        region_dir = module_dir / "regions"
+        summarize_regions(region_dir, adata, poly_df, cfg, qc_config)
+        plot_region_metrics(region_dir, adata, cfg, qc_config)
+
+        if qc_config.roi_drop_classes:
+            drop = adata.obs["roi_class"].isin(qc_config.roi_drop_classes)
+            logger.info(
+                f"ROI: removing {int(drop.sum())} cells in {qc_config.roi_drop_classes}."
+            )
+            adata = adata[~drop.to_numpy()].copy()
 
     adata = filter_and_normalize(adata, qc_config, cfg)
 

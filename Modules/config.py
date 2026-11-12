@@ -88,6 +88,13 @@ class QCConfig(BaseModel):
     proseg_zarr_path: str | None = None
     proseg_cell_id_col: str = "original_cell_id"
     original_cell_id_col: str = "index"
+    # Optional region (ROI) annotations: per-region QC summaries and plots
+    roi_geojson_path: str | None = None
+    roi_match_col: str = "region_folder"  # GeoJSON property that identifies the sample
+    roi_sample_id: str | None = None  # defaults to the zarr folder name
+    roi_class_col: str = "class"
+    roi_priority_classes: list[str] = Field(default_factory=lambda: ["Exclude"])
+    roi_drop_classes: list[str] = Field(default_factory=list)  # removed before filtering
 
 
 class MergeConfig(BaseModel):

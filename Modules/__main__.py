@@ -272,6 +272,11 @@ if __name__ == "__main__":
                             slide_name=slide_name
                         )
 
+                    for key in ("roi_geojson_path", "roi_sample_id"):
+                        val = qc_raw.get(key, None)
+                        if val and "{slide_name}" in val:
+                            qc_raw[key] = val.format(slide_name=slide_name)
+
                     # 3. Validate!
                     qc_config = QCConfig(**qc_raw)
 
