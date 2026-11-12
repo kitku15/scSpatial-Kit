@@ -294,9 +294,12 @@ def _get_cell_coords(adata, cfg):
 def load_roi_features(geojson_path, match_col, sample_id):
     """Returns the GeoJSON features belonging to this sample.
 
-    Tries an exact match on `match_col` first, then a substring match in either
-    direction (e.g. zarr name contains the region folder name), as long as it
-    resolves to a single sample.
+    Tries, in order, as long as the result resolves to a single sample:
+      1. exact match on `match_col`
+      2. substring match in either direction
+      3. token match: every "_"-separated part of the sample ID appears in the
+         value, e.g. zarr "20260903_0077573_84" matches region folder
+         "output-XETG00629__0077573__84__20260903__123616"
     """
     with open(geojson_path) as f:
         features = json.load(f).get("features", [])
@@ -304,24 +307,31 @@ def load_roi_features(geojson_path, match_col, sample_id):
     def val(ft):
         return str((ft.get("properties") or {}).get(match_col, "") or "")
 
+    def tokens(s):
+        return {t for t in s.split("_") if t}
+
+    sample_tokens = tokens(sample_id or "")
+    fallbacks = [
+        ("partial", lambda v: v in sample_id or sample_id in v),
+        ("token", lambda v: sample_tokens <= tokens(v)),
+    ]
+
     selected = [ft for ft in features if val(ft) == sample_id]
-    if not selected and sample_id:
-        partial = [
-            ft
-            for ft in features
-            if val(ft) and (val(ft) in sample_id or sample_id in val(ft))
-        ]
-        matched_ids = {val(ft) for ft in partial}
+    for label, matches in fallbacks if not selected and sample_id else []:
+        candidates = [ft for ft in features if val(ft) and matches(val(ft))]
+        matched_ids = {val(ft) for ft in candidates}
         if len(matched_ids) == 1:
             logger.info(
-                f"ROI: partial match of '{sample_id}' to '{matched_ids.pop()}'."
+                f"ROI: {label} match of '{sample_id}' to '{matched_ids.pop()}'."
             )
-            selected = partial
-        elif len(matched_ids) > 1:
+            selected = candidates
+            break
+        if len(matched_ids) > 1:
             logger.warning(
-                f"ROI: '{sample_id}' partially matches several samples "
+                f"ROI: '{sample_id}' {label}-matches several samples "
                 f"({sorted(matched_ids)}); set roi_sample_id explicitly."
             )
+            break
 
     logger.info(
         f"ROI: {len(selected)} of {len(features)} shapes belong to sample '{sample_id}'."
