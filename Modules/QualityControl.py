@@ -66,44 +66,100 @@ def calculate_qc_metrics(adata, cfg):
     return adata
 
 
-def filter_and_normalize(adata, qc_config, cfg):
+def resolve_qc_thresholds(adata, qc_config, cfg):
+    """Return configured hard bounds or bounds derived from raw MAD."""
+    thresholds = {
+        "min_counts": qc_config.min_counts,
+        "min_genes": qc_config.min_genes,
+        "min_area": qc_config.min_area,
+        "max_area": qc_config.max_area,
+        "min_dapi": qc_config.min_dapi if cfg["has_dapi"] else None,
+    }
+    if qc_config.threshold_method == "hard":
+        return thresholds
+
+    mad_multiplier = qc_config.mad_multiplier
+
+    def bounds(column):
+        values = pd.to_numeric(adata.obs[column], errors="coerce").to_numpy(
+            dtype=float
+        )
+        values = values[np.isfinite(values)]
+        if not len(values):
+            raise ValueError(
+                f"Cannot determine MAD QC thresholds: '{column}' has no finite values."
+            )
+        median = np.median(values)
+        mad = np.median(np.abs(values - median))
+        cutoff = mad_multiplier * mad
+        return (
+            float(max(0.0, median - cutoff)),
+            float(median + cutoff),
+        )
+
+    thresholds["min_counts"], _ = bounds("total_counts")
+    thresholds["min_genes"], _ = bounds("n_genes_by_counts")
+    thresholds["min_area"], thresholds["max_area"] = bounds(cfg["area_col"])
+    if cfg["has_dapi"] and "Mean.DAPI" in adata.obs.columns:
+        thresholds["min_dapi"], _ = bounds("Mean.DAPI")
+    else:
+        thresholds["min_dapi"] = None
+
+    logger.info(
+        "MAD QC thresholds (multiplier=%s): %s",
+        qc_config.mad_multiplier,
+        thresholds,
+    )
+    return thresholds
+
+
+def filter_and_normalize(adata, qc_config, cfg, thresholds=None):
     """Applies thresholds and strictly preserves integer counts in .layers['counts']."""
+    thresholds = (
+        resolve_qc_thresholds(adata, qc_config, cfg)
+        if thresholds is None
+        else thresholds
+    )
     start_cells = adata.n_obs
     logger.info("--- Starting Cell Filtering ---")
 
     if (
         cfg["has_dapi"]
-        and qc_config.min_dapi is not None
+        and thresholds["min_dapi"] is not None
         and "Mean.DAPI" in adata.obs.columns
     ):
         pre = adata.n_obs
-        adata = adata[adata.obs["Mean.DAPI"] >= qc_config.min_dapi].copy()
+        adata = adata[adata.obs["Mean.DAPI"] >= thresholds["min_dapi"]].copy()
         logger.info(
-            f"DAPI filter (>= {qc_config.min_dapi}): removed {pre - adata.n_obs} cells."
+            f"DAPI filter (>= {thresholds['min_dapi']}): removed {pre - adata.n_obs} cells."
         )
 
-    if qc_config.min_area is not None and qc_config.max_area is not None:
+    if thresholds["min_area"] is not None and thresholds["max_area"] is not None:
         pre = adata.n_obs
         adata = adata[
-            (adata.obs[cfg["area_col"]] >= qc_config.min_area)
-            & (adata.obs[cfg["area_col"]] <= qc_config.max_area)
+            (adata.obs[cfg["area_col"]] >= thresholds["min_area"])
+            & (adata.obs[cfg["area_col"]] <= thresholds["max_area"])
         ].copy()
         logger.info(
-            f"Area filter ({qc_config.min_area} - {qc_config.max_area}): removed {pre - adata.n_obs} cells."
+            f"Area filter ({thresholds['min_area']} - {thresholds['max_area']}): "
+            f"removed {pre - adata.n_obs} cells."
         )
 
-    if qc_config.min_counts is not None:
+    if thresholds["min_counts"] is not None:
         pre = adata.n_obs
-        adata = adata[adata.obs["total_counts"] >= qc_config.min_counts].copy()
+        adata = adata[adata.obs["total_counts"] >= thresholds["min_counts"]].copy()
         logger.info(
-            f"Min transcripts filter (>= {qc_config.min_counts}): removed {pre - adata.n_obs} cells."
+            f"Min transcripts filter (>= {thresholds['min_counts']}): removed {pre - adata.n_obs} cells."
         )
 
-    if qc_config.min_genes is not None:
+    if thresholds["min_genes"] is not None:
         pre = adata.n_obs
-        adata = adata[adata.obs["n_genes_by_counts"] >= qc_config.min_genes].copy()
+        adata = adata[
+            adata.obs["n_genes_by_counts"] >= thresholds["min_genes"]
+        ].copy()
         logger.info(
-            f"Min unique genes filter (>= {qc_config.min_genes}): removed {pre - adata.n_obs} cells."
+            f"Min unique genes filter (>= {thresholds['min_genes']}): "
+            f"removed {pre - adata.n_obs} cells."
         )
 
     logger.info(
@@ -131,23 +187,26 @@ def filter_and_normalize(adata, qc_config, cfg):
 # ==========================================
 
 
-def export_web_metrics(module_dir, adata, cfg, qc_config):
+def export_web_metrics(module_dir, adata, cfg, qc_config, thresholds=None):
     """Exports raw metrics to JSON/CSV for Spatial-VisKit."""
     logger.info("Exporting raw QC metrics to CSV and JSON for web visualization...")
     try:
-        thresholds = {
-            "min_counts": qc_config.min_counts,
-            "min_genes": qc_config.min_genes,
+        thresholds = (
+            resolve_qc_thresholds(adata, qc_config, cfg)
+            if thresholds is None
+            else thresholds
+        )
+        applied_thresholds = {
+            **thresholds,
+            "threshold_method": qc_config.threshold_method,
+            "mad_multiplier": qc_config.mad_multiplier,
             "min_cells": qc_config.min_cells,
-            "min_dapi": qc_config.min_dapi if cfg["has_dapi"] else None,
-            "min_area": qc_config.min_area,
-            "max_area": qc_config.max_area,
             "has_dapi": cfg["has_dapi"],
             "area_col": cfg["area_col"],
             "nucleus_col": cfg["nucleus_col"],
         }
         with open(module_dir / "qc_thresholds.json", "w") as f:
-            json.dump(thresholds, f)
+            json.dump(applied_thresholds, f)
 
         df_qc = pd.DataFrame(
             {
@@ -174,8 +233,13 @@ def export_web_metrics(module_dir, adata, cfg, qc_config):
         logger.warning(f"Failed to export QC metrics for web: {e}")
 
 
-def plot_metrics(module_dir, adata, cfg, qc_config):
+def plot_metrics(module_dir, adata, cfg, qc_config, thresholds=None):
     """Generates and saves summary histograms of key cell-level QC metrics."""
+    thresholds = (
+        resolve_qc_thresholds(adata, qc_config, cfg)
+        if thresholds is None
+        else thresholds
+    )
     fig, axs = plt.subplots(1, 4, figsize=(18, 4))
 
     def get_upper_limit(series):
@@ -184,32 +248,42 @@ def plot_metrics(module_dir, adata, cfg, qc_config):
     # 1. Total transcripts
     axs[0].set_title("Total transcripts per cell")
     sns.histplot(adata.obs["total_counts"], kde=False, ax=axs[0], color="blue")
-    if qc_config.min_counts:
-        axs[0].axvline(qc_config.min_counts, color="red", linestyle="--", linewidth=2)
+    if thresholds["min_counts"] is not None:
+        axs[0].axvline(
+            thresholds["min_counts"], color="red", linestyle="--", linewidth=2
+        )
     axs[0].set_xlim(0, get_upper_limit(adata.obs["total_counts"]))
 
     # 2. Unique transcripts
     axs[1].set_title("Unique genes per cell")
     sns.histplot(adata.obs["n_genes_by_counts"], kde=False, ax=axs[1], color="green")
-    if qc_config.min_genes:
-        axs[1].axvline(qc_config.min_genes, color="red", linestyle="--", linewidth=2)
+    if thresholds["min_genes"] is not None:
+        axs[1].axvline(
+            thresholds["min_genes"], color="red", linestyle="--", linewidth=2
+        )
     axs[1].set_xlim(0, get_upper_limit(adata.obs["n_genes_by_counts"]))
 
     # 3. Cell Area
     axs[2].set_title("Cell Area (Total)")
     sns.histplot(adata.obs[cfg["area_col"]], ax=axs[2], color="orange")
-    if qc_config.min_area:
-        axs[2].axvline(qc_config.min_area, color="red", linestyle="--", linewidth=2)
-    if qc_config.max_area:
-        axs[2].axvline(qc_config.max_area, color="red", linestyle="--", linewidth=2)
+    if thresholds["min_area"] is not None:
+        axs[2].axvline(
+            thresholds["min_area"], color="red", linestyle="--", linewidth=2
+        )
+    if thresholds["max_area"] is not None:
+        axs[2].axvline(
+            thresholds["max_area"], color="red", linestyle="--", linewidth=2
+        )
     axs[2].set_xlim(0, get_upper_limit(adata.obs[cfg["area_col"]]))
 
     # 4. Nucleus / DAPI plot
     if cfg["has_dapi"] and "Mean.DAPI" in adata.obs.columns:
         axs[3].set_title("Mean DAPI (Nucleus Signal)")
         sns.histplot(adata.obs["Mean.DAPI"], ax=axs[3], color="purple")
-        if qc_config.min_dapi:
-            axs[3].axvline(qc_config.min_dapi, color="red", linestyle="--", linewidth=2)
+        if thresholds["min_dapi"] is not None:
+            axs[3].axvline(
+                thresholds["min_dapi"], color="red", linestyle="--", linewidth=2
+            )
         axs[3].set_xlim(0, get_upper_limit(adata.obs["Mean.DAPI"]))
     else:
         axs[3].set_title("Nucleus ratio")
@@ -461,22 +535,29 @@ def _nucleus_signal(adata, cfg):
     )
 
 
-def _qc_pass_mask(adata, qc_config, cfg):
+def _qc_pass_mask(adata, qc_config, cfg, thresholds=None):
     """Boolean mask of cells that pass the same thresholds as filter_and_normalize."""
+    thresholds = (
+        resolve_qc_thresholds(adata, qc_config, cfg)
+        if thresholds is None
+        else thresholds
+    )
     obs = adata.obs
     mask = pd.Series(True, index=obs.index)
     if (
         cfg["has_dapi"]
-        and qc_config.min_dapi is not None
+        and thresholds["min_dapi"] is not None
         and "Mean.DAPI" in obs.columns
     ):
-        mask &= obs["Mean.DAPI"] >= qc_config.min_dapi
-    if qc_config.min_area is not None and qc_config.max_area is not None:
-        mask &= obs[cfg["area_col"]].between(qc_config.min_area, qc_config.max_area)
-    if qc_config.min_counts is not None:
-        mask &= obs["total_counts"] >= qc_config.min_counts
-    if qc_config.min_genes is not None:
-        mask &= obs["n_genes_by_counts"] >= qc_config.min_genes
+        mask &= obs["Mean.DAPI"] >= thresholds["min_dapi"]
+    if thresholds["min_area"] is not None and thresholds["max_area"] is not None:
+        mask &= obs[cfg["area_col"]].between(
+            thresholds["min_area"], thresholds["max_area"]
+        )
+    if thresholds["min_counts"] is not None:
+        mask &= obs["total_counts"] >= thresholds["min_counts"]
+    if thresholds["min_genes"] is not None:
+        mask &= obs["n_genes_by_counts"] >= thresholds["min_genes"]
     return mask
 
 
@@ -513,7 +594,7 @@ def plot_region_overlay(out_dir, adata, poly_df, cfg):
     plt.close(fig)
 
 
-def summarize_regions(out_dir, adata, poly_df, cfg, qc_config):
+def summarize_regions(out_dir, adata, poly_df, cfg, qc_config, thresholds=None):
     """Writes per-region QC tables (by class and by biopsy x class) and per-shape counts."""
     obs = adata.obs
     df = pd.DataFrame(
@@ -525,7 +606,7 @@ def summarize_regions(out_dir, adata, poly_df, cfg, qc_config):
             "control_counts": obs["control_counts"],
             "area": obs[cfg["area_col"]],
             "nucleus_signal": _nucleus_signal(adata, cfg)[0],
-            "pass_qc": _qc_pass_mask(adata, qc_config, cfg),
+            "pass_qc": _qc_pass_mask(adata, qc_config, cfg, thresholds),
         }
     )
 
@@ -567,8 +648,15 @@ def summarize_regions(out_dir, adata, poly_df, cfg, qc_config):
     logger.info(f"Saved region QC summaries to {out_dir.absolute()}")
 
 
-def plot_region_metrics(out_dir, adata, cfg, qc_config, max_cells_per_class=50000):
+def plot_region_metrics(
+    out_dir, adata, cfg, qc_config, max_cells_per_class=50000, thresholds=None
+):
     """Violin and overlaid histogram plots of the QC metrics per region class."""
+    thresholds = (
+        resolve_qc_thresholds(adata, qc_config, cfg)
+        if thresholds is None
+        else thresholds
+    )
     nuc, nuc_label = _nucleus_signal(adata, cfg)
     df = pd.DataFrame(
         {
@@ -589,10 +677,14 @@ def plot_region_metrics(out_dir, adata, cfg, qc_config, max_cells_per_class=5000
     ]
 
     metrics = [
-        ("total_counts", "Total transcripts per cell", [qc_config.min_counts]),
-        ("n_genes_by_counts", "Unique genes per cell", [qc_config.min_genes]),
-        ("area", "Cell area", [qc_config.min_area, qc_config.max_area]),
-        ("nucleus_signal", nuc_label, [qc_config.min_dapi] if cfg["has_dapi"] else []),
+        ("total_counts", "Total transcripts per cell", [thresholds["min_counts"]]),
+        ("n_genes_by_counts", "Unique genes per cell", [thresholds["min_genes"]]),
+        ("area", "Cell area", [thresholds["min_area"], thresholds["max_area"]]),
+        (
+            "nucleus_signal",
+            nuc_label,
+            [thresholds["min_dapi"]] if cfg["has_dapi"] else [],
+        ),
     ]
 
     def upper(series):
@@ -617,7 +709,7 @@ def plot_region_metrics(out_dir, adata, cfg, qc_config, max_cells_per_class=5000
             ax=ax,
         )
         for v in lines:
-            if v:
+            if v is not None:
                 ax.axhline(v, color="red", linestyle="--", linewidth=1.5)
         ax.set_ylim(0, upper(df[col]))
         ax.set_title(title)
@@ -648,7 +740,7 @@ def plot_region_metrics(out_dir, adata, cfg, qc_config, max_cells_per_class=5000
             legend=(ax is axs[-1]),
         )
         for v in lines:
-            if v:
+            if v is not None:
                 ax.axvline(v, color="red", linestyle="--", linewidth=1.5)
         ax.set_xlim(0, hi)
         ax.set_title(title)
@@ -840,15 +932,18 @@ def run_qc(data_type, module_dir, zarr_path, batch_key, sample_key, qc_config):
 
     # 5. Execute Pipeline Sequence
     adata = calculate_qc_metrics(adata, cfg)
+    thresholds = resolve_qc_thresholds(adata, qc_config, cfg)
 
-    export_web_metrics(module_dir, adata, cfg, qc_config)
-    plot_metrics(module_dir, adata, cfg, qc_config)
+    export_web_metrics(module_dir, adata, cfg, qc_config, thresholds)
+    plot_metrics(module_dir, adata, cfg, qc_config, thresholds)
     plot_spatial_qc(module_dir, adata, cfg)
 
     if poly_df is not None:
         region_dir = module_dir / "regions"
-        summarize_regions(region_dir, adata, poly_df, cfg, qc_config)
-        plot_region_metrics(region_dir, adata, cfg, qc_config)
+        summarize_regions(region_dir, adata, poly_df, cfg, qc_config, thresholds)
+        plot_region_metrics(
+            region_dir, adata, cfg, qc_config, thresholds=thresholds
+        )
 
         if qc_config.roi_drop_classes:
             drop = adata.obs["roi_class"].isin(qc_config.roi_drop_classes)
@@ -857,7 +952,7 @@ def run_qc(data_type, module_dir, zarr_path, batch_key, sample_key, qc_config):
             )
             adata = adata[~drop.to_numpy()].copy()
 
-    adata = filter_and_normalize(adata, qc_config, cfg)
+    adata = filter_and_normalize(adata, qc_config, cfg, thresholds)
 
     # 6. Extract and Save Metadata for Hardware Profiling
     metadata = {

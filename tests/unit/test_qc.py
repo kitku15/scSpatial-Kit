@@ -1,5 +1,5 @@
 import numpy as np
-from Modules.QualityControl import filter_and_normalize
+ from Modules.QualityControl import filter_and_normalize, resolve_qc_thresholds
 from Modules.config import QCConfig
 
 
@@ -38,6 +38,42 @@ def test_filter_and_normalize_preserves_raw_counts(mock_adata):
     # Check if the layers contract was fulfilled
     assert "counts" in filtered_adata.layers, "Raw counts layer was not preserved!"
     assert filtered_adata.raw is not None, ".raw was not populated!"
+
+
+def test_mad_thresholds_are_resolved_and_applied(mock_adata):
+    values = np.arange(10, 110, 10)
+    mock_adata.obs["total_counts"] = values
+    mock_adata.obs["n_genes_by_counts"] = np.arange(1, 11)
+    mock_adata.obs["Area"] = values.astype(float)
+    mock_adata.obs["Mean.DAPI"] = values.astype(float)
+    qc_config = QCConfig(threshold_method="mad", mad_multiplier=1, min_cells=0)
+    cfg = {"has_dapi": True, "area_col": "Area", "nucleus_col": "Mean.DAPI"}
+
+    thresholds = resolve_qc_thresholds(mock_adata, qc_config, cfg)
+    expected_lower = 55 - 25
+    expected_upper = 55 + 25
+
+    assert thresholds["min_counts"] == expected_lower
+    assert thresholds["min_genes"] == 5.5 - 2.5
+    assert thresholds["min_area"] == expected_lower
+    assert thresholds["max_area"] == expected_upper
+    assert thresholds["min_dapi"] == expected_lower
+
+    filtered_adata = filter_and_normalize(mock_adata, qc_config, cfg, thresholds)
+    assert "cell_0" not in filtered_adata.obs_names
+    assert "cell_9" not in filtered_adata.obs_names
+    assert filtered_adata.n_obs == 6
+
+
+def test_hard_thresholds_remain_the_default(mock_adata):
+    qc_config = QCConfig(min_counts=100, min_cells=0)
+    cfg = {"has_dapi": True, "area_col": "Area", "nucleus_col": "Mean.DAPI"}
+
+    thresholds = resolve_qc_thresholds(mock_adata, qc_config, cfg)
+
+    assert qc_config.threshold_method == "hard"
+    assert thresholds["min_counts"] == 100
+    assert thresholds["min_area"] is None
 
 
 def test_assign_regions_priority_and_unassigned(mock_adata):
