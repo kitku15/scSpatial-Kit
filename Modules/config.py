@@ -79,6 +79,7 @@ class AppConfig(DictCompatibleModel):
 class QCConfig(BaseModel):
     threshold_method: Literal["hard", "mad"] = "hard"
     mad_multiplier: float = Field(default=3.0, gt=0)
+    min_sample_cells_for_mad: int = Field(default=10, ge=1)
     min_counts: int | None = Field(default=None, ge=0)
     min_cells: int | None = Field(default=None, ge=0)
     min_genes: int | None = Field(default=None, ge=0)
