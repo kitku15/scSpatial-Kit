@@ -1,7 +1,7 @@
 import os
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, Field, ValidationError
 
 if sys.version_info >= (3, 11):
@@ -77,6 +77,9 @@ class AppConfig(DictCompatibleModel):
 
 # These exist for Just-in-Time validation inside __main__.py
 class QCConfig(BaseModel):
+    threshold_method: Literal["hard", "mad"] = "hard"
+    mad_multiplier: float = Field(default=3.0, gt=0)
+    min_sample_cells_for_mad: int = Field(default=10, ge=1)
     min_counts: int | None = Field(default=None, ge=0)
     min_cells: int | None = Field(default=None, ge=0)
     min_genes: int | None = Field(default=None, ge=0)

@@ -15,6 +15,19 @@
 | `min_area` / `max_area` | Allowed cell area (µm²). | Drops segmentation errors (e.g., massive fused cells or tiny fragments). |
 | `min_dapi` | *(CosMx only)* Minimum Mean DAPI signal. | Ensures the segmented shape actually contains a nucleus. |
 | `min_cells` | Min. cells a gene must be expressed in. | Drops rare genes to reduce matrix dimensions. |
+| `threshold_method` | `hard` (default) uses explicit bounds; `mad` derives cutoffs from QC metrics, separately for each sample when a sample key is available. | Selects manual or data-driven cell filtering. |
+| `mad_multiplier` | Positive multiplier for raw MAD (default `3.0`). | Larger values make MAD-based filtering less strict. |
+| `min_sample_cells_for_mad` | Minimum cells in a sample for MAD thresholds (default `10`). Smaller samples use configured hard thresholds. | Avoids estimating MAD bounds from very small samples. |
+
+With `threshold_method = "mad"`, lower bounds for transcript counts, unique genes,
+cell area, and (for CosMx) DAPI use `median - multiplier × MAD`; cell area also
+gets an upper bound at `median + multiplier × MAD`. Lower bounds are clamped to
+zero. Thresholds are calculated and applied per sample. If a sample has fewer than
+`min_sample_cells_for_mad` cells, hard thresholds are used for that sample. If a
+metric has zero or non-finite MAD, its hard threshold is used for that metric and
+a warning is logged. `min_cells` remains a separate gene-level filter.
+
+See the [QC flowchart](./1_qc_flowchart.md) for the pipeline and function definitions.
 
  <mark>Go over DAPI filtering best practices for Xenium and CosMx </mark>
 
@@ -36,6 +49,10 @@ min_genes = 10
 min_area = 10.0
 max_area = 200.0
 min_dapi = 100.0
+# To derive per-sample cell filtering bounds from QC metrics instead:
+# threshold_method = "mad"
+# mad_multiplier = 3.0
+# min_sample_cells_for_mad = 10
 fov_metadata_path = "data/metadata_{slide_name}.csv" 
 ```
 <mark>I should change fov_metadata_path to something else </mark>
