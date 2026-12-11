@@ -10,29 +10,26 @@
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-The **Cell-Cell Communication** tab visualizes the complex network of ligand-receptor interactions occurring across different cell populations identified by [CellPhoneDB](https://cellphonedb.readthedocs.io/en/latest/RESULTS-DOCUMENTATION.html#method-2-statistical-inference-of-interaction-specificity).
+The **Cell-Cell Communication** tab visualizes ligand-receptor signaling networks across cell populations identified by [CellPhoneDB](https://cellphonedb.readthedocs.io/en/latest/RESULTS-DOCUMENTATION.html#method-2-statistical-inference-of-interaction-specificity), paired with a live Spatial/UMAP tissue context viewer.
 
-## Chord Diagram {#hide-me}
+## Interactive Views (Left) {#hide-me}
 
-The center of this module is a chord diagram representing directed interactions:
+Switch between three complementary views of the filtered signaling network:
 
-*   The base of a connecting ribbon represents the **Sender** (the cell expressing the Ligand), pointing toward the **Receiver** (the cell expressing the Receptor).
-*   The width of the ribbon correlates with the strength/significance of the interaction.
-*   Click the 'Export' button to download a high-resolution PNG of the chord plot with a legend for the participating cell types or interactions.
+*   **Bubble Plot:** Displays the strongest Sender → Receiver ligand-receptor pairs, sized and colored by interaction strength.
+*   **Chord Diagram:** Visualizes directed communication ribbons (wide base = **Sender / Ligand**, tapering toward the **Receiver / Receptor**). Color ribbons by *Receiver*, *Sender*, or *Interaction*, and export as high-resolution PNG/SVG.
+*   **Table:** Sortable list of every interaction with a 1-click **Multiplex** link to inspect the participating ligand and receptor genes directly on the tissue.
 
 ## Filtering Options {#hide-me}
 
-To make sense of dense networks, use the top control panel to filter the data:
+Use the top control bar to focus dense networks:
 
-1.  **Microenvironment:** Restrict the analysis to interactions occurring strictly within a specific spatial niche / region of interest.
-2.  **Focal Cell Type:** View only interactions where a specific cell type is acting as either the sender or receiver.
-3.  **Ligand-Receptor Pairs:** Use the searchable multiselect dropdown to view only specific molecular interactions.
-4.  **Min Cells:** Filter out noise by requiring a minimum number of participating cells before an interaction is rendered.
+1.  **Microenvironment:** Restrict interactions to a specific spatial niche.
+2.  **Sender & Receiver:** Filter by outgoing or incoming cell type (click **⇄** to swap sender and receiver instantly).
+3.  **Search L–R Pair:** Filter by ligand or receptor gene name (e.g., `COL1A1`, `CD44`).
+4.  **Min Strength, Min Cells & Top N:** Remove low-abundance or weak signals to keep plots clean.
 
-## Visual Settings {#hide-me}
+## Spatial & UMAP Context Viewer (Right) {#hide-me}
 
-Use the Color By dropdown to change how the ribbons are painted:
-
-*   **Receiver:** trace incoming signals to a specific cell.
-*   **Sender:** trace outgoing signals from a specific cell.
-*   **Interaction:** Color ribbons by specific Ligand-Receptor pairs.
+*   Switch between **Spatial**, **UMAP**, and **Both** views to see where communicating cell types reside in the tissue.
+*   **Isolate Clusters:** Click any cell type pill in the **Cluster Colors** bar at the bottom—or toggle categories in the Vitessce **Clusters** panel—to isolate specific sender/receiver populations on the map.

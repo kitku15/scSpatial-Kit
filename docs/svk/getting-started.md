@@ -1,125 +1,112 @@
 # Getting Started
 
-## Prerequisites
-
-To run this application, you need Docker installed on your computer.
-
-1. Download and install **[Docker Desktop](https://www.docker.com/products/docker-desktop/)**.
-2. Make sure Docker Desktop is open and running in the background before proceeding.
+You can open datasets in Spatial-VisKit in two ways: **locally on your own computer (zero upload)** using Docker, or **remotely from a cloud URL** (Cloudflare R2 / AWS S3).
 
 ---
 
-## Step 1: Prepare Your Data
+## Option 1: View Local Datasets on Your Computer (Docker, Zero Upload)
 
-Place your dataset folder into the `public/` directory of the Spatial-VisKit application.
+If you already have a pipeline output folder (`run_<6-char-md5>/` from Module 10) or your own `.zarr` dataset on your hard drive, you do **not** need to upload anything to the cloud.
 
-1. Locate your dataset folder. This might be an output from the pipeline or your own dataset in spatial data `.zarr` format.
-2. Copy that entire folder into the `public/` folder of Spatial-VisKit.
-3. Your folder structure should look like this:
+### Prerequisites {#hide-me}
+1. Download and install **[Docker Desktop](https://www.docker.com/products/docker-desktop/)**.
+2. Make sure Docker Desktop is open and running in the background.
+
+### Step 1: Place Your Dataset in `datasets/` {#hide-me}
+1. Clone or open your `Spatial-VisKit` folder.
+2. Drop one or more dataset folders (each containing a `dataset_config.json`) into `Spatial-VisKit/datasets/`:
 
 ```text
 Spatial-VisKit/
-├── public/
-│   ├── my_data/
+├── datasets/
+│   ├── my_cosmx_run/
 │   │   ├── dataset_config.json
-│   │   ├── my_data.zarr
-│   │   ├── my_data_tf.zarr        # (Pipeline output only)
-│   │   └── aux_data/              # (Pipeline output only)
-├── .env
+│   │   ├── adata_my_cosmx_web.zarr/
+│   │   ├── adata_my_cosmx_tf_web.zarr/   # (Optional: Module 7 TF output)
+│   │   └── aux_data/                     # (Pipeline Full Mode outputs)
+│   └── another_dataset/
+│       └── ...
+├── .env                                  # (Optional: point LOCAL_DATASETS_DIR elsewhere)
 ├── docker-compose.yml
 └── ...
 ```
 
+!!! tip "Pointing to an Existing Pipeline Folder"
+    Instead of copying large folders, you can set `LOCAL_DATASETS_DIR` in `Spatial-VisKit/.env` to point straight at your pipeline output directory (on Windows, use forward slashes, e.g. `LOCAL_DATASETS_DIR=C:/Users/me/analysis_demo/10_WebVisPrep`). Spatial-VisKit automatically discovers every subfolder containing `dataset_config.json`.
+
+### Step 2: Start Spatial-VisKit {#hide-me}
+1. Open Terminal (Mac/Linux) or PowerShell (Windows) inside the `Spatial-VisKit` folder.
+2. Run:
+   ```bash
+   docker compose up --build
+   ```
+3. Open your browser to [http://localhost:5173](http://localhost:5173).
+4. Click any dataset card under **Local Datasets on This Device** to open it immediately—no Docker restart is needed when switching between datasets!
+
+To stop the app, press `Ctrl + C` in the terminal window.
+
 ---
 
-## Step 2: Configure the App
+## Option 2: Load a Remote Dataset URL (Cloud / BYOD)
 
-There are two configuration files you need to set up:
+If your dataset is hosted on **Cloudflare R2**, **AWS S3**, or any static HTTPS server (for example, uploaded via `upload_to_r2.py`):
 
-### A. The `.env` File {#hide-me}
-Open the file named `.env` (located in the main Spatial-VisKit folder) using any basic text editor. Update the values to match the dataset you want to view.
+1. Open the hosted app ([spatial-vis-kit.vercel.app](https://spatial-vis-kit.vercel.app)) or your local `http://localhost:5173`.
+2. Paste your dataset's public base URL (e.g., `https://pub-xyz.r2.dev/my-dataset`), choose **Full** or **Lite** mode, enter a title, and click **Load Dataset**.
+3. You can also share direct links using query parameters:
+   ```text
+   https://spatial-vis-kit.vercel.app/interactive?data=https://pub-xyz.r2.dev/my-dataset&mode=full&title=My%20Study
+   ```
 
-```env title=".env"
-# 1. The exact name of your dataset folder inside the /public directory
-ACTIVE_DATASET_FOLDER=my_data
+!!! tip "Quick Config Tweaks Without Editing Files"
+    Click the **Dataset Settings** gear icon in the top bar at any time to adjust your `primary_annotation`, `slide_col`, `sample_col`, `spatial_key`, or dot size live—and download an updated `dataset_config.json` when you're happy with it.
 
-# 2. What mode is the app in? ("full" or "lite")
-VITE_APP_MODE=full
+---
 
-# 3. A title to be displayed in the app header
-VITE_PROJECT_TITLE="CosMx SMI: My Data XYZ"
+## The `dataset_config.json` File
 
-# 4. Do not change this
-VITE_API_BASE_URL=http://localhost:8000
-```
-
-### B. The `dataset_config.json` File {#hide-me}
-Inside your specific dataset folder (e.g., `public/my_data/`), there must be a file named `dataset_config.json`. This tells the visualizer how to read your AnnData/Zarr arrays. 
-
-Select the tab below that matches your operating mode to see a configuration example:
+Every dataset folder needs a `dataset_config.json` file describing how Spatial-VisKit should read your Zarr store. If you ran **scSpatial-Kit Module 10**, this file is generated automatically.
 
 === "Full Mode (Pipeline Output)"
-    ```json title="public/my_data/dataset_config.json"
+    ```json title="datasets/my_data/dataset_config.json"
     {
-      "zarr_filename": "my_data_web.zarr", 
-      "tf_zarr_filename": "my_data_tf_web.zarr", 
-      "spatial_key": "global", 
-      "slide_col": "slide_ID", 
-      "sample_col": "sample_id", 
-      "primary_annotation": "Final_Annotation", 
+      "zarr_filename": "adata_my_data_web.zarr",
+      "tf_zarr_filename": "adata_my_data_tf_web.zarr",
+      "spatial_key": "global",
+      "slide_col": "slide_id",
+      "sample_col": "sample_id",
+      "primary_annotation": "Final_Annotation",
+      "has_segmentations": true,
       "dynamic_annotations": [
-        {"name": "Cell Clusters (Leiden)", "prefix": "leiden" }
+        { "name": "Cell Clusters (leidenpca)", "prefix": "leidenpca" }
       ],
       "extra_obs_sets": [
         { "name": "Disease Type", "path": "obs/DiseaseType" },
-        { "name": "Treatment Response", "path": "obs/TreatmentResponse" },
         { "name": "FOV", "path": "obs/fov" },
-        { "name": "Cell Type", "path": "obs/Final_Annotation" }
+        { "name": "Sample ID", "path": "obs/sample_id" },
+        { "name": "Slide ID", "path": "obs/slide_id" },
+        { "name": "Spatial Microenvironment", "path": "obs/spatial_microenvironment" }
       ]
     }
     ```
 
 === "Lite Mode (Bring Your Own Data)"
-    ```json title="public/my_data/dataset_config.json"
+    ```json title="datasets/my_data/dataset_config.json"
     {
       "zarr_filename": "my_data.zarr",
-      "spatial_key": "global",
+      "spatial_key": "spatial",
       "slide_col": "slide_id",
       "sample_col": "sample_id",
-      "primary_annotation": "leiden_n30_r1.0",
-      
+      "primary_annotation": "CellType",
+      "has_segmentations": false,
       "available_embeddings": [
         { "name": "UMAP", "path": "obsm/X_umap" },
         { "name": "PCA", "path": "obsm/X_pca" }
       ],
-      
       "dynamic_annotations": [],
-      
       "extra_obs_sets": [
         { "name": "Disease Type", "path": "obs/DiseaseType" },
         { "name": "Cell Type", "path": "obs/CellType" }
       ]
     }
     ```
-
----
-
-## Step 3: Run the Application
-
-Once your data is in the `public/` folder and your configuration files are saved:
-
-1. Open your computer's Terminal (Mac/Linux) or Command Prompt/PowerShell (Windows).
-2. Navigate to the main `Spatial-VisKit` folder.
-3. Run the following command to build and start the containers:
-   ```bash
-   docker-compose up --build
-   ```
-4. Wait for the setup to finish. It will download the necessary dependencies and launch the backend and frontend.
-5. Open your web browser and navigate to: [http://localhost:5173](http://localhost:5173)
-
-### Stopping the Application {#hide-me}
-
-To stop the application, go back to your terminal window where Docker is running and press `Ctrl + C`.
-
-!!! warning "Changing Datasets"
-    If you ever change the `ACTIVE_DATASET_FOLDER` in your `.env` file to look at a different dataset, you **must** stop the application (`Ctrl + C`) and restart it by running `docker-compose up --build` again so Docker can mount the new folder.

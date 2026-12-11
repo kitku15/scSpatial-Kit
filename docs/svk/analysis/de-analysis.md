@@ -10,20 +10,18 @@
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-The **Differential Expression (DE) Analysis** tab helps you identify the marker genes identified in specific cell populations / clusters.
+The **Cell Type DE Analysis** tab helps you inspect and validate marker genes that distinguish each cell population or cluster from the rest of the tissue.
 
-## Volcano Plot {#hide-me}
+## Interactive Volcano Plot {#hide-me}
 
-*   Use the top dropdown to select an annotation grouping, then choose a target cluster.
-*   The volcano plot visualizes statistical significance (-Log10 P-Value) against Fold Change. The **top-right quadrant** (red dots) contains genes that are significantly upregulated in your selected cluster compared to all other cells.
+*   Select an **Annotation** grouping and target **Cluster** at the top.
+*   The volcano plot maps statistical significance ($-\log_{10} P_{\text{adj}}$) against $\log_2$ fold change. Genes in the **top-right quadrant** are strongly and significantly upregulated in your chosen cluster.
+*   Adjust the **LogFC** and **FDR / P-value** sliders, search for a gene of interest, click any dot to inspect its single-cell violin plot, or export the filtered DE table as CSV.
 
 ## Marker Table {#hide-me}
 
-The bottom-right panel provides a quick-reference table displaying the top defining genes for *every* cluster in the currently selected annotation set. The currently selected cluster is highlighted.
+Displays the top defining genes for *every* cluster in the active annotation set, highlighting the currently selected cluster for quick cross-cluster comparison.
 
 ## Gene Violin Plot {#hide-me}
 
-The top-right panel features a split violin plot. 
-
-*   Use the **Gene 1** searchable dropdown to pick any gene. 
-*   The plot will display the expression distribution of that gene across all clusters side-by-side, allowing you to verify the specificity of a marker gene.
+Search for any gene (or click a gene in the volcano plot) to compare its single-cell expression distribution side-by-side across all clusters and verify marker specificity.

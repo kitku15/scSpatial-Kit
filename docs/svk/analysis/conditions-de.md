@@ -10,19 +10,20 @@
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-The **Conditions DE** tab visualizes PyDEseq2 results, allowing you to perform pairwise comparisons (e.g., Healthy vs. Disease) *within* a specific cell population.
+The **Conditions DE** tab visualizes pseudobulk [PyDESeq2](https://pydeseq2.readthedocs.io/) results for pairwise experimental comparisons (e.g., *Disease vs. Healthy* or *Treated vs. Control*) *within* a specific cell type.
 
-## Pairwise Volcano Plot {#hide-me}
+## Volcano & MA Plots {#hide-me}
 
-1.  Select a **Cell Type**.
-2.  Select a **Pairwise Comparison** (e.g., `Disease_vs_Healthy`).
+1.  Choose a **Cell Type**.
+2.  Choose a **Pairwise Comparison** (e.g., `Disease_vs_Healthy`).
+3.  Toggle between a **Volcano Plot** ($\log_2$ fold change vs. significance) and an **MA Plot** ($\log_2$ fold change vs. mean expression), adjust significance/fold-change thresholds interactively, or export results as CSV.
 
-Located next to the volcano plot, this table provides an immediate summary list of the top upregulated genes for the Test condition and the Reference condition.
+Alongside the plot, a summary table highlights the top upregulated and downregulated genes for the active comparison.
 
-## Violin Plots {#hide-me}
+## Split Violin Plots {#hide-me}
 
-The bottom half of the screen contains three panels for visualizing gene distributions.
+Compare up to **3 genes** side-by-side across the two conditions:
 
-*   The violins are split: one side represents the Test condition, the other represents the Reference condition.
-*   Dotted Lines indicate the mean expression value for each respective condition.
-*   Toggle the checkbox at the top right to drop cells with 0 expression. This allows you to compare transcriptomic shifts only within the subset of cells that are actively expressing the target gene.
+*   Each violin is split between the **Test** and **Reference** conditions, with dotted lines indicating mean expression.
+*   Toggle **Hide Zero-Expression Cells** to focus on transcriptomic shifts specifically within actively expressing cells.
+*   Click any gene to jump straight into **Multiplex Overlay** to inspect its spatial pattern on the tissue.

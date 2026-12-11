@@ -10,33 +10,33 @@
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-The **Causal Network** tab combines [LIANA+](https://liana.readthedocs.io/en/stable/tutorials/notebooks/targeted.html) and [Corneto](https://corneto.org/stable/index.html) outputs to map how external signals (Ligands/Receptors) trigger intracellular cascades to regulate Transcription Factors under specific disease or treatment conditions.
+The **Condition Signaling (Causal)** tab combines [LIANA+](https://liana.readthedocs.io/en/stable/tutorials/notebooks/targeted.html) and [Corneto](https://corneto.org/stable/index.html) outputs to map how extracellular ligand-receptor signals trigger intracellular signaling cascades and downstream Transcription Factors under specific disease or treatment conditions.
 
-Use the top control bar to define the context of the signaling network:
-1.  Select the condition contrast (e.g., treated vs. untreated).
-2.  Select the cell population providing the Ligands.
-3.  Select the cell population receiving the signal and undergoing intracellular changes.
+Use the top control bar to select:
+
+1.  **Condition Comparison** (e.g., *Inflamed vs. Uninflamed*).
+2.  **Sender Cell Type** (providing the ligands).
+3.  **Receiver Cell Type** (receiving the signal and changing intracellular TF activity).
 
 ### Condition-Altered Signals (Top-Left) {#hide-me}
 
-A dot plot showing Ligand-Receptor pairs that are significantly shifted between your conditions.
+A dot plot showing ligand-receptor pairs that shift significantly between conditions:
 
 *   **Red:** Up-regulated in the test condition.
 *   **Blue:** Down-regulated in the test condition.
-*   **Size:** Represents statistical significance.
+*   **Size:** Statistical significance.
 
 ### Altered TF Activity (Bottom-Left) {#hide-me}
 
-A horizontal bar chart showing which Transcription Factors have statistically significant shifts in activity within the *Receiver Cell*.
+A horizontal bar chart highlighting which Transcription Factors show statistically significant activity shifts inside the *Receiver Cell*.
 
-### Causal Network (Right) {#hide-me}
+### Causal Signaling Network (Right) {#hide-me}
 
-An interactive, D3 force-directed graph mapping the prior knowledge pathways linking the active cell-surface Receptors to the affected nuclear Transcription Factors.
+An interactive force-directed graph linking active cell-surface Receptors through intracellular proteins/kinases to nuclear Transcription Factors:
 
 *   **Green Nodes:** Receptors
-*   **Grey Nodes:** Intermediate Kinases / Intracellular proteins
+*   **Grey Nodes:** Intermediate Kinases / Intracellular Proteins
 *   **Purple Nodes:** Transcription Factors
-*   **Solid Lines:** Biological Activation
-*   **Dashed Lines:** Biological Inhibition
+*   **Solid Lines:** Activation &nbsp;|&nbsp; **Dashed Lines:** Inhibition
 
-*You can click and drag nodes to explore the network structure.*
+*Click and drag nodes to rearrange the network, or hover over nodes and edges for details.*

@@ -100,4 +100,6 @@ nav:
         - Spatial CCC: svk/analysis/spatial-ccc.md
         - Cell Type DE Analysis: svk/analysis/de-analysis.md
         - Conditions DE Analysis: svk/analysis/conditions-de.md
+        - Gene Set Enrichment (GSEA): svk/analysis/gsea.md
+        - Signature Explorer: svk/analysis/signature-explorer.md
         - Condition Signaling (Causal): svk/analysis/condition-signaling.md

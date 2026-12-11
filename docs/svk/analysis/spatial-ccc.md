@@ -1,6 +1,6 @@
-# Spatial CCC (LIANA)
+# Spatial CCC (LIANA+)
 
-The **Spatial CCC** tab visualizes Cell-Cell Communication occurring at the single-cell level using [LIANA+](https://liana.readthedocs.io/en/stable/tutorials/notebooks/bivariate.html).
+The **Spatial CCC** tab visualizes cell-cell communication at single-cell spatial resolution using [LIANA+](https://liana.readthedocs.io/en/stable/tutorials/notebooks/bivariate.html).
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/spatial-ccc" target="_blank">
@@ -12,17 +12,18 @@ The **Spatial CCC** tab visualizes Cell-Cell Communication occurring at the sing
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-Use the **Spatial Interaction Target** searchable dropdown to select a specific interaction footprint to map onto the tissue. Click the camera icons to download high-resolution PNGs of the interaction score, ligand expression, or receptor expression maps. A continuous color gradient legend is automatically appended.
+Use the **Spatial Interaction Target** searchable dropdown to map a specific signaling footprint onto the tissue (and filter by Slide or Sample):
 
+*   **`LR_` Prefixes:** Individual Ligand-Receptor pairs (e.g., `LR_MIF^CD44_CD74`).
+*   **`CCC_` Prefixes:** NMF Communication Factors capturing coordinated multi-pair spatial signaling patterns.
 
-*   **`LR_` Prefixes:** Specific Ligand-Receptor pairs.
-*   **`CCC_` Prefixes:** NMF Communication Factors/Signatures.
+When a Ligand-Receptor pair is selected, Vitessce configures a synchronized multi-panel layout:
 
-When a specific Ligand-Receptor pair is selected, the Vitessce viewer dynamically configures a multi-panel layout:
+1.  **Interaction Score:** Combined single-cell spatial colocalization score.
+2.  **Ligand:** Isolated expression of the Sender's ligand gene.
+3.  **Receptor:** Isolated expression of the Receiver's receptor gene.
 
-1.  **Top Panel (Interaction Score):** Shows the combined spatial colocalization score.
-2.  **Bottom Left (Ligand):** Shows the expression of the Sender's Ligand.
-3.  **Bottom Right (Receptor):** Shows the expression of the Receiver's Receptor.
+You can also inspect per-cluster interaction summaries, jump straight into **Multiplex Overlay** with the ligand and receptor preloaded, or export high-resolution PNG figures.
 
-!!! tip "Intensity Threshold"
-    Each of the three panels has an independent **Intensity Threshold** slider in the right-hand settings menu. You can independently filter out background noise for the ligand, receptor, and final score to isolate high-confidence interactions.
+!!! tip "Intensity Thresholds"
+    Each panel has an independent intensity threshold slider so you can filter out low-level background signal for the ligand, receptor, and combined score separately.

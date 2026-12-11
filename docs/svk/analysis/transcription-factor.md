@@ -1,6 +1,6 @@
 # Transcription Factor Analysis
 
-The **Transcription Factor (TF) Enrichment** tab visualizes regulatory network activities inferred by [DecoupleR](https://decoupler-py.readthedocs.io/en/latest/).
+The **Transcription Factor (TF) Enrichment** tab visualizes regulatory network activities inferred by [DecoupleR](https://decoupler-py.readthedocs.io/en/latest/) (ULM).
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/tf" target="_blank">
@@ -12,13 +12,15 @@ The **Transcription Factor (TF) Enrichment** tab visualizes regulatory network a
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-The right-hand panel displays a clustered heatmap of Z-scaled Transcription Factor activity scores per cell type.
+## TF Analytics Panel (Right) {#hide-me}
 
-*   Click the cell type buttons above the heatmap to filter rows.
-*   Red indicates high predicted TF activity; Blue indicates low activity.
+Switch between three interactive views on the right-hand panel:
 
-The left-hand panel contains an interactive Vitessce viewer linked directly to the TF activity matrix.
+*   **Heatmap:** Displays clustered marker TF activity across cell types. Standard pipeline outputs are min-max scaled per TF from `0` to `1` (**Relative Activity (0–1)** on a sequential Viridis color scale, where bright yellow indicates the highest-activity cell type for that TF and dark purple indicates the lowest). Use the search box, cluster sort dropdown, Top-N selector, and cell-type filter pills to focus on specific regulators.
+*   **TF Bar:** Ranks every cell type's relative activity for the currently focused TF.
+*   **Single-Cell Violin:** Displays the underlying single-cell **DecoupleR ULM Activity Score** distribution across clusters (positive values = predicted TF activation; negative values = repression; `0` = baseline).
 
-*   Toggle between UMAP and Spatial views using the buttons at the top left.
-*   Select a specific TF from the feature list (far right of the Vitessce panel) to color its predicted activity score onto the cells.
-*   The leftmost viewer in this panel shows the standard categorical cell type labels for context, while the adjacent viewer shows the continuous TF activity.
+## Synchronized Spatial & UMAP Viewer (Left) {#hide-me}
+
+*   **1-Click Heatmap Sync:** Clicking any cell on the TF heatmap immediately highlights that TF in the **TF Activity** Vitessce viewer (top) and updates the **TF Bar** and **Single-Cell Violin** tabs.
+*   **Context & Isolation:** The bottom viewer shows categorical cell labels for anatomical context. Toggle **UMAP / Spatial** views, filter by Slide/Sample, or click **Isolate Cluster** to focus on a single cell population.
