@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import scanpy as sc
 import scipy.sparse as sp
+import zarr
 
 warnings.filterwarnings("ignore")
 logger = getLogger(__name__)
@@ -126,15 +127,33 @@ def export_spatial_stats_for_web(mod5_dir: Path, mod6_dir: Path, out_dir: Path) 
                 shutil.copy(morph_files[0], sample_out / "morphometrics.csv")
 
 
+QC_HIST_METRICS = ["total_counts", "n_genes_by_counts", "area", "nucleus_signal"]
+
+
+def _compute_metric_histograms(df: pd.DataFrame) -> dict:
+    hist_dict = {}
+    for col in QC_HIST_METRICS:
+        if col in df.columns:
+            data = df[col].dropna()
+            if len(data) > 0:
+                counts, edges = np.histogram(data, bins=100)
+                hist_dict[col] = {
+                    "counts": counts.tolist(),
+                    "edges": np.round(edges, 2).tolist(),
+                }
+    return hist_dict
+
+
 def export_qc_for_web(mod1_dir: Path, out_dir: Path) -> None:
     target_qc_dir = out_dir / "qc"
     target_qc_dir.mkdir(parents=True, exist_ok=True)
 
-    qc_csvs = list(mod1_dir.rglob("qc_metrics.csv"))
-    qc_jsons = list(mod1_dir.rglob("qc_thresholds.json"))
+    qc_csvs = sorted(mod1_dir.rglob("qc_metrics.csv"))
+    qc_jsons = sorted(mod1_dir.rglob("qc_thresholds.json"))
 
     histograms_by_slide, thresholds_by_slide = {}, {}
     all_dfs = []
+    all_by_sample_dfs: Dict[str, list[pd.DataFrame]] = {}
 
     for json_path in qc_jsons:
         slide_name = json_path.parent.name
@@ -143,6 +162,15 @@ def export_qc_for_web(mod1_dir: Path, out_dir: Path) -> None:
         with open(json_path, "r") as f:
             thresholds_by_slide[slide_name] = json.load(f)
 
+    # Track whether any sample label appears on multiple slides so "All" stays collision-free
+    slide_sample_counts: Dict[str, int] = {}
+    for slide_name, t_dict in thresholds_by_slide.items():
+        if isinstance(t_dict.get("by_sample"), dict):
+            for s_key in t_dict["by_sample"]:
+                slide_sample_counts[str(s_key)] = (
+                    slide_sample_counts.get(str(s_key), 0) + 1
+                )
+
     for csv_path in qc_csvs:
         slide_name = csv_path.parent.name
         if slide_name == mod1_dir.name:
@@ -150,36 +178,102 @@ def export_qc_for_web(mod1_dir: Path, out_dir: Path) -> None:
 
         df = pd.read_csv(csv_path)
         all_dfs.append(df)
-        histograms_by_slide[slide_name] = {}
-        for col in ["total_counts", "n_genes_by_counts", "area", "nucleus_signal"]:
-            if col in df.columns:
-                data = df[col].dropna()
-                if len(data) > 0:
-                    counts, edges = np.histogram(data, bins=100)
-                    histograms_by_slide[slide_name][col] = {
-                        "counts": counts.tolist(),
-                        "edges": np.round(edges, 2).tolist(),
-                    }
+        slide_hist = _compute_metric_histograms(df)
+
+        # Optional per-sample pre-filter histograms (PR #13 MAD mode or sample_id column)
+        slide_thresh = thresholds_by_slide.get(slide_name, {})
+        sample_col = slide_thresh.get("sample_key")
+        if not sample_col or sample_col not in df.columns:
+            sample_col = "sample_id" if "sample_id" in df.columns else None
+
+        if sample_col and sample_col in df.columns:
+            by_sample_hist = {}
+            valid_sample_df = df[df[sample_col].notna()]
+            for s_val, sub_df in valid_sample_df.groupby(
+                valid_sample_df[sample_col].astype(str), sort=True
+            ):
+                s_hist = _compute_metric_histograms(sub_df)
+                if s_hist:
+                    by_sample_hist[s_val] = s_hist
+                    agg_key = (
+                        f"{slide_name}_{s_val}"
+                        if slide_sample_counts.get(s_val, 0) > 1
+                        else s_val
+                    )
+                    all_by_sample_dfs.setdefault(agg_key, []).append(sub_df)
+            if by_sample_hist:
+                slide_hist["by_sample"] = by_sample_hist
+
+        histograms_by_slide[slide_name] = slide_hist
 
     if all_dfs:
         combined_df = pd.concat(all_dfs, ignore_index=True)
-        histograms_by_slide["All"] = {}
-        for col in ["total_counts", "n_genes_by_counts", "area", "nucleus_signal"]:
-            if col in combined_df.columns:
-                data = combined_df[col].dropna()
-                if len(data) > 0:
-                    counts, edges = np.histogram(data, bins=100)
-                    histograms_by_slide["All"][col] = {
-                        "counts": counts.tolist(),
-                        "edges": np.round(edges, 2).tolist(),
-                    }
+        all_hist = _compute_metric_histograms(combined_df)
+        if all_by_sample_dfs:
+            all_hist["by_sample"] = {
+                s_key: _compute_metric_histograms(pd.concat(dfs, ignore_index=True))
+                for s_key, dfs in sorted(all_by_sample_dfs.items())
+            }
+        histograms_by_slide["All"] = all_hist
+
         if thresholds_by_slide:
-            thresholds_by_slide["All"] = list(thresholds_by_slide.values())[0]
+            first_thresh = next(iter(thresholds_by_slide.values()))
+            all_thresh = dict(first_thresh)
+            merged_by_sample = {}
+            mad_detected = False
+            detected_sample_key = all_thresh.get("sample_key")
+
+            for slide_name, t_dict in thresholds_by_slide.items():
+                if t_dict.get("threshold_method") == "mad" and isinstance(
+                    t_dict.get("by_sample"), dict
+                ):
+                    mad_detected = True
+                    if not detected_sample_key and t_dict.get("sample_key"):
+                        detected_sample_key = t_dict["sample_key"]
+                    for s_key, s_entry in t_dict["by_sample"].items():
+                        s_str = str(s_key)
+                        out_key = (
+                            f"{slide_name}_{s_str}"
+                            if slide_sample_counts.get(s_str, 0) > 1
+                            else s_str
+                        )
+                        merged_by_sample[out_key] = s_entry
+
+            if mad_detected and merged_by_sample:
+                all_thresh["threshold_method"] = "mad"
+                if detected_sample_key:
+                    all_thresh["sample_key"] = detected_sample_key
+                all_thresh["by_sample"] = merged_by_sample
+
+            thresholds_by_slide["All"] = all_thresh
 
     with open(target_qc_dir / "qc_histograms.json", "w") as f:
         json.dump(histograms_by_slide, f)
     with open(target_qc_dir / "qc_thresholds.json", "w") as f:
         json.dump(thresholds_by_slide, f)
+
+    # Export PR #13 GeoJSON ROI region QC summary CSVs if present
+    regions_meta: Dict[str, Dict[str, list[str]]] = {"slides": {}}
+    for regions_dir in sorted(mod1_dir.rglob("regions")):
+        if not regions_dir.is_dir():
+            continue
+        csv_files = sorted(regions_dir.glob("*.csv"))
+        if not csv_files:
+            continue
+        slide_name = regions_dir.parent.name
+        if slide_name == mod1_dir.name:
+            slide_name = "Slide_1"
+        dest_dir = target_qc_dir / "regions" / slide_name
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        copied = []
+        for csv_file in csv_files:
+            shutil.copy(csv_file, dest_dir / csv_file.name)
+            copied.append(csv_file.name)
+        regions_meta["slides"][slide_name] = copied
+
+    if regions_meta["slides"]:
+        with open(target_qc_dir / "regions" / "regions_metadata.json", "w") as f:
+            json.dump(regions_meta, f, indent=2)
 
 
 def _extract_proseg_polygons(
@@ -325,7 +419,7 @@ def _extract_xenium_polygons(
 
 def export_segmentations_for_web(
     adata_path: Path, data_type: str, settings: dict, out_dir: Path
-) -> None:
+) -> bool:
     logger.info("\n--- Extracting Cell Segmentations ---")
 
     # SWE Upgrade: Backed mode for memory optimization! We only need `.obs` and `.obsm`.
@@ -398,6 +492,10 @@ def export_segmentations_for_web(
                 if m["microenv"]:
                     seg_by_microenv.setdefault(m["microenv"], {})[obs_name] = coords
 
+    if not seg_all:
+        logger.info("No cell boundaries found to export; skipping segmentation files.")
+        return False
+
     seg_dir = out_dir / "segmentations"
     seg_dir.mkdir(parents=True, exist_ok=True)
 
@@ -417,6 +515,7 @@ def export_segmentations_for_web(
     logger.info(
         f"Successfully exported {len(seg_all)} cell boundaries across all subsets."
     )
+    return True
 
 
 def export_de_analysis_for_web(mod3_dir: Path, out_dir: Path) -> None:
@@ -913,6 +1012,12 @@ def prepare_zarr_for_fastapi(
 
     logger.info(f"Saving optimized Zarr to {output_zarr.name}...")
     adata.write_zarr(output_zarr)
+    try:
+        zarr.consolidate_metadata(str(output_zarr))
+    except Exception as e:
+        logger.warning(
+            f"Failed to consolidate Zarr metadata for {output_zarr.name}: {e}"
+        )
     gc.collect()
     return adata
 
@@ -955,14 +1060,17 @@ def run_web_backend_prep(
         Path(input_adata_path), zarr_path, spatial_key, module_8b_dir, module_9c_dir
     )
 
+    tf_zarr_filename = None
     tf_input_adata_path = module_7_dir / "tf_activity_scores.h5ad"
     if tf_input_adata_path.exists():
+        tf_zarr_name = f"adata_{analysis_name}_tf_web.zarr"
         prepare_zarr_for_fastapi(
             tf_input_adata_path,
-            module_dir / f"adata_{analysis_name}_tf_web.zarr",
+            module_dir / tf_zarr_name,
             spatial_key,
             None,
         )
+        tf_zarr_filename = tf_zarr_name
 
     # 2. Collect Auxiliary Data
     logger.info("\n--- Collecting Pre-Computed Analytics for Backend ---")
@@ -977,7 +1085,9 @@ def run_web_backend_prep(
 
     export_spatial_stats_for_web(module_5_dir, module_6_dir, aux_dir)
     export_qc_for_web(module_1_dir, aux_dir)
-    export_segmentations_for_web(Path(input_adata_path), data_type, settings, aux_dir)
+    has_segmentations = export_segmentations_for_web(
+        Path(input_adata_path), data_type, settings, aux_dir
+    )
     export_de_analysis_for_web(module_3_dir, aux_dir)
 
     tf_heatmap_src = module_7_dir / "tf_heatmap_data.json"
@@ -1021,6 +1131,8 @@ def run_web_backend_prep(
         ("Sample ID", sample_key),
         ("Slide ID", batch_key),
         ("Spatial Microenvironment", microenv_key),
+        ("ROI Class", "roi_class"),
+        ("ROI Biopsy ID", "roi_biopsy_id"),
     ]
     for d_name, d_col in defaults:
         if d_col and d_col in temp_adata.obs.columns:
@@ -1035,11 +1147,14 @@ def run_web_backend_prep(
         "slide_col": batch_key if batch_key in temp_adata.obs.columns else None,
         "sample_col": sample_key if sample_key in temp_adata.obs.columns else None,
         "primary_annotation": celltype_key,
+        "has_segmentations": has_segmentations,
         "dynamic_annotations": [
             {"name": f"Cell Clusters ({dr_prefix})", "prefix": dr_prefix}
         ],
         "extra_obs_sets": extra_obs_sets,
     }
+    if tf_zarr_filename:
+        backend_config["tf_zarr_filename"] = tf_zarr_filename
 
     with open(module_dir / "dataset_config.json", "w") as f:
         json.dump(backend_config, f, indent=4)
