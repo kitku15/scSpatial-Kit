@@ -4,9 +4,9 @@ The **Spatial Statistics** tab explores the physical organization of your tissue
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/stats" target="_blank">
-    <img src="svk/assets/stats.png"
+    <img src="../../assets/stats.png"
          alt="stats tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>

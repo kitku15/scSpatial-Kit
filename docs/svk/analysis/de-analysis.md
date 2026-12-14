@@ -2,9 +2,9 @@
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/de-analysis" target="_blank">
-    <img src="svk/assets/de-analysis.png"
+    <img src="../../assets/de-analysis.png"
          alt="de-analysis tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>

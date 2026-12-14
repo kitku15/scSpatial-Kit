@@ -4,9 +4,9 @@ The **Interactive Explorer** is the main dashboard for exploring your spatial tr
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/interactive" target="_blank">
-    <img src="svk/assets/interactive.png"
+    <img src="../../assets/interactive.png"
          alt="Interactive tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>

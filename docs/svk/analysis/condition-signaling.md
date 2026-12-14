@@ -2,9 +2,9 @@
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/conditions-causal" target="_blank">
-    <img src="svk/assets/conditions-causal.png"
+    <img src="../../assets/conditions-causal.png"
          alt="conditions-causal tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>

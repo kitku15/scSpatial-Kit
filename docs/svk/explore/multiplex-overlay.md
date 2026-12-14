@@ -4,9 +4,9 @@ The **Multiplex Overlay** tab turns your spatial transcriptomics data into an im
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/multiplex" target="_blank">
-    <img src="svk/assets/multiplex.png"
+    <img src="../../assets/multiplex.png"
          alt="multiplex tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>

@@ -1,5 +1,15 @@
 # Gene Set Enrichment Analysis (GSEA)
 
+<div align="center">
+  <a href="https://spatial-vis-kit.vercel.app/gsea" target="_blank">
+    <img src="../../assets/gsea.png"
+         alt="gsea tab screenshot"
+         width="550">
+  </a>
+  <br>
+  <small><em>Click on the image to try the live demo!</em></small>
+</div>
+
 The **GSEA Explorer** tab identifies biological pathways enriched or depleted between experimental conditions within a specific cell type using preranked [GSEApy](https://gseapy.readthedocs.io/) (fGSEA).
 
 ## Precomputed & Live Backend Reruns {#hide-me}

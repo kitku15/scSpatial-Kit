@@ -1,5 +1,15 @@
 # Signature Explorer
 
+<div align="center">
+  <a href="https://spatial-vis-kit.vercel.app/signatures" target="_blank">
+    <img src="../../assets/signatures.png"
+         alt="signatures tab screenshot"
+         width="550">
+  </a>
+  <br>
+  <small><em>Click on the image to try the live demo!</em></small>
+</div>
+
 The **Signature Explorer** tab maps custom multi-gene signatures (computed in **Module 9c: Signature Scoring**) onto single cells across tissue space and UMAP, letting you compare pathway or functional states across cell populations.
 
 ## Spatial & UMAP Overlay (Left) {#hide-me}

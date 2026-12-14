@@ -4,9 +4,9 @@ The **Transcription Factor (TF) Enrichment** tab visualizes regulatory network a
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/tf" target="_blank">
-    <img src="svk/assets/tf.png"
+    <img src="../../assets/tf.png"
          alt="tf tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>

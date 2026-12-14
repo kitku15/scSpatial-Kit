@@ -4,9 +4,9 @@ The **Cell Type Annotation** tab helps you compare how cells are classified acro
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/annotation" target="_blank">
-    <img src="svk/assets/annotation.png"
+    <img src="../../assets/annotation.png"
          alt="annotation tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>

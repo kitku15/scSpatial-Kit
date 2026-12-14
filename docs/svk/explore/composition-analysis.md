@@ -4,9 +4,9 @@ The **Composition Analysis** tab quantifies and statistically compares cell-type
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/composition" target="_blank">
-    <img src="svk/assets/composition.png"
+    <img src="../../assets/composition.png"
          alt="composition tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>

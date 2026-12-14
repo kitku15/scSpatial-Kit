@@ -4,9 +4,9 @@ The **Spatial CCC** tab visualizes cell-cell communication at single-cell spatia
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/spatial-ccc" target="_blank">
-    <img src="svk/assets/spatial-ccc.png"
+    <img src="../../assets/spatial-ccc.png"
          alt="spatial-ccc tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>

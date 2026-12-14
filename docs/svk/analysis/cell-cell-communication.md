@@ -2,9 +2,9 @@
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/ccc" target="_blank">
-    <img src="svk/assets/ccc.png"
+    <img src="../../assets/ccc.png"
          alt="ccc tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>

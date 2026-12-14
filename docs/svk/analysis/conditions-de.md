@@ -2,9 +2,9 @@
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/conditions-de" target="_blank">
-    <img src="svk/assets/conditions-de.png"
+    <img src="../../assets/conditions-de.png"
          alt="conditions-de tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>
