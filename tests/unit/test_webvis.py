@@ -320,3 +320,45 @@ def test_run_web_backend_prep_emits_config_fields_and_roi_obs_sets(tmp_path):
     obs_paths = [item["path"] for item in cfg["extra_obs_sets"]]
     assert obs_paths.count("obs/roi_class") == 1, "roi_class should be deduplicated"
     assert "obs/roi_biopsy_id" in obs_paths
+
+
+def test_align_polygons_to_centroids_fixes_y_flip_and_preserves_aligned():
+    from Modules.WebVisPrep import _align_polygons_to_centroids
+
+    # 10 synthetic cells with y in [100, 1000]
+    n = 10
+    obs = pd.DataFrame(index=[f"cell_{i}" for i in range(n)])
+    spatial = np.column_stack(
+        [np.linspace(100.0, 1000.0, n), np.linspace(200.0, 1100.0, n)]
+    )
+
+    # Case A: Y-axis flipped relative to spatial_coords (y_poly = 1500 - y_zarr)
+    y_max = 1500.0
+    flipped_polys = {}
+    for i in range(n):
+        cx, cy = spatial[i, 0], y_max - spatial[i, 1]
+        flipped_polys[f"cell_{i}"] = [
+            [cx - 5, cy - 5],
+            [cx + 5, cy - 5],
+            [cx + 5, cy + 5],
+            [cx - 5, cy + 5],
+        ]
+
+    aligned = _align_polygons_to_centroids(flipped_polys, obs, spatial, "Slide4")
+    for i in range(n):
+        arr = np.asarray(aligned[f"cell_{i}"])
+        assert abs(arr[:, 0].mean() - spatial[i, 0]) < 0.2
+        assert abs(arr[:, 1].mean() - spatial[i, 1]) < 0.2
+
+    # Case B: Already aligned polygons should remain unchanged
+    ok_polys = {}
+    for i in range(n):
+        cx, cy = spatial[i, 0], spatial[i, 1]
+        ok_polys[f"cell_{i}"] = [
+            [cx - 5, cy - 5],
+            [cx + 5, cy - 5],
+            [cx + 5, cy + 5],
+            [cx - 5, cy + 5],
+        ]
+    untouched = _align_polygons_to_centroids(ok_polys, obs, spatial, "Slide1")
+    assert untouched is ok_polys

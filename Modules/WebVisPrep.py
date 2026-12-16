@@ -8,7 +8,7 @@ import tarfile
 import warnings
 from logging import getLogger
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Optional
 
 import anndata as ad
 import numpy as np
@@ -276,8 +276,90 @@ def export_qc_for_web(mod1_dir: Path, out_dir: Path) -> None:
             json.dump(regions_meta, f, indent=2)
 
 
+def _align_polygons_to_centroids(
+    slide_polys: Dict[str, list],
+    adata_obs: pd.DataFrame,
+    spatial_coords: Optional[np.ndarray],
+    slide_id: str,
+) -> Dict[str, list]:
+    """Detect and correct axis inversions (e.g., ProSeg Y-axis flip) or constant
+    translation offsets between extracted polygons and adata.obsm[spatial_key]."""
+    if not slide_polys or spatial_coords is None or len(spatial_coords) == 0:
+        return slide_polys
+
+    obs_to_pos = {str(name): i for i, name in enumerate(adata_obs.index)}
+    zx, zy, px, py = [], [], [], []
+    for obs_name, coords in slide_polys.items():
+        pos = obs_to_pos.get(str(obs_name))
+        if pos is None or not coords:
+            continue
+        arr = np.asarray(coords, dtype=np.float64)
+        if arr.ndim != 2 or arr.shape[1] < 2:
+            continue
+        zx.append(float(spatial_coords[pos, 0]))
+        zy.append(float(spatial_coords[pos, 1]))
+        px.append(float(arr[:, 0].mean()))
+        py.append(float(arr[:, 1].mean()))
+        if len(zx) >= 2000:
+            break
+
+    if len(zx) < 5:
+        return slide_polys
+
+    zx_arr, zy_arr = np.asarray(zx), np.asarray(zy)
+    px_arr, py_arr = np.asarray(px), np.asarray(py)
+
+    flip_x = False
+    flip_y = False
+    if np.std(zx_arr) > 1e-6 and np.std(px_arr) > 1e-6:
+        if float(np.corrcoef(zx_arr, px_arr)[0, 1]) < -0.5:
+            flip_x = True
+    if np.std(zy_arr) > 1e-6 and np.std(py_arr) > 1e-6:
+        if float(np.corrcoef(zy_arr, py_arr)[0, 1]) < -0.5:
+            flip_y = True
+
+    x_offset = (
+        float(np.median(zx_arr + px_arr))
+        if flip_x
+        else float(np.median(zx_arr - px_arr))
+    )
+    y_offset = (
+        float(np.median(zy_arr + py_arr))
+        if flip_y
+        else float(np.median(zy_arr - py_arr))
+    )
+
+    needs_shift = (not flip_x and abs(x_offset) > 5.0) or (
+        not flip_y and abs(y_offset) > 5.0
+    )
+    if not (flip_x or flip_y or needs_shift):
+        return slide_polys
+
+    logger.info(
+        f"Slide {slide_id}: Auto-aligning polygons to spatial centroids "
+        f"(flip_x={flip_x}, flip_y={flip_y}, x_off={x_offset:.1f}, y_off={y_offset:.1f})"
+    )
+
+    aligned: Dict[str, list] = {}
+    for obs_name, coords in slide_polys.items():
+        arr = np.asarray(coords, dtype=np.float64)
+        if flip_x:
+            arr[:, 0] = x_offset - arr[:, 0]
+        elif abs(x_offset) > 5.0:
+            arr[:, 0] = arr[:, 0] + x_offset
+        if flip_y:
+            arr[:, 1] = y_offset - arr[:, 1]
+        elif abs(y_offset) > 5.0:
+            arr[:, 1] = arr[:, 1] + y_offset
+        aligned[obs_name] = np.round(arr, 1).tolist()
+    return aligned
+
+
 def _extract_proseg_polygons(
-    proseg_zarr_dir: str, adata_obs: pd.DataFrame, slide_id: str
+    proseg_zarr_dir: str,
+    adata_obs: pd.DataFrame,
+    slide_id: str,
+    spatial_coords: Optional[np.ndarray] = None,
 ) -> Dict[str, list]:
     import spatialdata
 
@@ -319,11 +401,16 @@ def _extract_proseg_polygons(
                     if geom.geom_type != "Polygon":
                         continue
 
-                    coords = np.array(geom.exterior.coords)[:, :2].tolist()
+                    simplified = geom.simplify(1.0, preserve_topology=True)
+                    if simplified.geom_type == "Polygon" and not simplified.is_empty:
+                        geom = simplified
+                    coords = np.round(np.array(geom.exterior.coords)[:, :2], 1).tolist()
                     slide_polys[obs_name] = coords
     except Exception as e:
         logger.error(f"Failed to parse Proseg Zarr: {e}")
-    return slide_polys
+    return _align_polygons_to_centroids(
+        slide_polys, adata_obs, spatial_coords, slide_id
+    )
 
 
 def _extract_cosmx_polygons(
@@ -466,7 +553,10 @@ def export_segmentations_for_web(
 
         if proseg_zarr_dir and Path(proseg_zarr_dir).exists():
             slide_polys = _extract_proseg_polygons(
-                proseg_zarr_dir, adata_obs_sub, slide_id
+                proseg_zarr_dir,
+                adata_obs_sub,
+                slide_id,
+                spatial_coords=spatial_coords,
             )
         elif (
             data_type == "CosMx" and raw_dataset_dir and Path(raw_dataset_dir).exists()
