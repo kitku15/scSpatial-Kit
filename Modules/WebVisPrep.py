@@ -4,11 +4,13 @@ import gc
 import json
 import re
 import shutil
+import subprocess
 import tarfile
 import warnings
+from datetime import datetime, timezone
 from logging import getLogger
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 import anndata as ad
 import numpy as np
@@ -1112,6 +1114,410 @@ def prepare_zarr_for_fastapi(
     return adata
 
 
+def _to_json_safe(value: Any) -> Any:
+    """Convert numpy/Path/tuple values into JSON-serializable primitives."""
+    if isinstance(value, (bool, int, float, str)) or value is None:
+        return value
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, (list, tuple, set)):
+        return [_to_json_safe(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _to_json_safe(v) for k, v in value.items()}
+    return str(value)
+
+
+def _pick_allowed(source: Optional[dict], allowed_keys: tuple[str, ...]) -> Dict[str, Any]:
+    """Return only explicitly allowlisted Tier 1/2 scientific parameters."""
+    if not isinstance(source, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for key in allowed_keys:
+        val = source.get(key)
+        if val is None or val == "":
+            continue
+        out[key] = _to_json_safe(val)
+    return out
+
+
+def _get_pipeline_git_version() -> str:
+    """Best-effort short git SHA/tag for reproducibility; never raises."""
+    repo_dir = Path(__file__).resolve().parent
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(repo_dir),
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        sha = (res.stdout or "").strip()
+        if res.returncode == 0 and sha:
+            return sha
+    except Exception:
+        pass
+    return "unknown"
+
+
+def _compute_raw_cell_count(module_1_dir: Optional[Path], aux_dir: Path) -> Optional[int]:
+    """Safely derive raw pre-QC cell count from qc_metrics.csv or qc_histograms.json."""
+    # 1. Preferred: exact row count from 1_QualityControl/*/qc_metrics.csv
+    if module_1_dir and module_1_dir.exists():
+        try:
+            csv_files = sorted(module_1_dir.rglob("qc_metrics.csv"))
+            if csv_files:
+                total = 0
+                for csv_path in csv_files:
+                    with open(csv_path, "r", encoding="utf-8", errors="ignore") as f:
+                        # Subtract 1 for header row
+                        n_rows = sum(1 for _ in f) - 1
+                        if n_rows > 0:
+                            total += n_rows
+                if total > 0:
+                    return int(total)
+        except Exception as e:
+            logger.warning(f"Could not compute raw cell count from qc_metrics.csv: {e}")
+
+    # 2. Fallback: sum bin counts from aux_data/qc/qc_histograms.json
+    hist_path = aux_dir / "qc" / "qc_histograms.json"
+    if hist_path.exists():
+        try:
+            with open(hist_path, "r", encoding="utf-8") as f:
+                hists = json.load(f)
+            if isinstance(hists, dict) and hists:
+                entry = hists.get("All") or next(iter(hists.values()))
+                counts = (entry or {}).get("total_counts", {}).get("counts")
+                if isinstance(counts, list) and counts:
+                    total = int(sum(int(c) for c in counts if c is not None))
+                    if total > 0:
+                        return total
+        except Exception as e:
+            logger.warning(f"Could not compute raw cell count from qc_histograms.json: {e}")
+
+    return None
+
+
+def export_pipeline_manifest_for_web(
+    aux_dir: Path,
+    temp_adata: ad.AnnData,
+    analysis_name: str,
+    data_type: str,
+    batch_key: str,
+    sample_key: str,
+    celltype_key: str,
+    settings: dict,
+    tf_zarr_filename: Optional[str],
+    module_1_dir: Optional[Path] = None,
+    module_8b_dir: Optional[Path] = None,
+) -> None:
+    """Emit aux_data/pipeline_manifest.json with output-gated Tier 1/2 provenance."""
+    settings = settings or {}
+    mods = settings.get("modules", {}) or {}
+    qc_cfg = mods.get("QualityControl", {}) or {}
+    dr_cfg = mods.get("DimensionReduction", {}) or {}
+    ann_cfg = mods.get("Annotate", {}) or {}
+    ann_de_cfg = ann_cfg.get("DE_params", {}) or {}
+    ss_cfg = mods.get("SpatialStat", {}) or {}
+    ms_cfg = mods.get("MuSpan", {}) or {}
+    dc_cfg = mods.get("Decoupler", {}) or {}
+    cpdb_cfg = mods.get("Cellphonedb", {}) or {}
+    liana_cfg = mods.get("LIANA", {}) or {}
+    causal_cfg = mods.get("LIANA_Causal", {}) or {}
+    de_cfg = mods.get("DEAnalysis", {}) or {}
+    pb_cfg = mods.get("Pseudobulk", {}) or {}
+    gsea_cfg = mods.get("GSEA", {}) or {}
+
+    obs_cols = list(temp_adata.obs.columns)
+    obsm_keys = list(temp_adata.obsm.keys())
+
+    # Detect actually executed modules from real generated artifacts (never raw TOML alone)
+    has_qc = (aux_dir / "qc" / "qc_thresholds.json").exists() or (
+        aux_dir / "qc" / "qc_histograms.json"
+    ).exists()
+    has_dimred = any(k.startswith("X_umap") for k in obsm_keys) or any(
+        re.search(r"_n\d+_r[\d.]+$", str(c)) for c in obs_cols
+    )
+    has_annotate = (aux_dir / "de_analysis" / "de_metadata.json").exists() or bool(
+        celltype_key and celltype_key in obs_cols
+    )
+    spatial_stats_dir = aux_dir / "spatial_stats"
+    has_spatial_stats = spatial_stats_dir.exists() and any(spatial_stats_dir.iterdir())
+    has_muspan = spatial_stats_dir.exists() and any(
+        spatial_stats_dir.rglob("cross_pcf_all.json")
+    )
+    has_decoupler = bool(tf_zarr_filename) or (aux_dir / "tf_heatmap_data.json").exists()
+    has_cpdb = (aux_dir / "cpdb_edges.json").exists()
+    has_liana = bool(
+        module_8b_dir
+        and (
+            (module_8b_dir / "lrdata.h5ad").exists()
+            or (module_8b_dir / "nmf_adata.h5ad").exists()
+        )
+    )
+    has_causal = (aux_dir / "causal_ccc" / "causal_metadata.json").exists()
+    has_cond_de = (
+        aux_dir / "conditions_de_analysis" / "conditions_de_metadata.json"
+    ).exists()
+    has_gsea = (aux_dir / "gsea" / "gsea_metadata.json").exists()
+    has_signatures = (aux_dir / "signature_metadata.json").exists()
+
+    modules_executed = []
+    if has_qc:
+        modules_executed.append("QualityControl")
+    if has_dimred:
+        modules_executed.append("DimensionReduction")
+    if has_annotate:
+        modules_executed.append("Annotate")
+    if has_spatial_stats:
+        modules_executed.append("SpatialStat")
+    if has_muspan:
+        modules_executed.append("MuSpan")
+    if has_decoupler:
+        modules_executed.append("Decoupler")
+    if has_cpdb:
+        modules_executed.append("Cellphonedb")
+    if has_liana:
+        modules_executed.append("LIANA")
+    if has_causal:
+        modules_executed.append("LIANA_Causal")
+    if has_cond_de:
+        modules_executed.append("DEAnalysis")
+    if has_gsea:
+        modules_executed.append("GSEA")
+    if has_signatures:
+        modules_executed.append("SignatureScoring")
+    modules_executed.append("WebVisPrep")
+
+    # Segmentation & latent method labels (no local paths)
+    has_proseg_z = any(
+        str(c).lower() in ("centroid_z", "z", "z_location") for c in obs_cols
+    )
+    segmentation = (
+        "Proseg" if (qc_cfg.get("proseg_zarr_path") or has_proseg_z) else "Vendor"
+    )
+
+    if dr_cfg.get("use_scanvi"):
+        latent_method = f"scANVI ({dr_cfg.get('scanvi_mode', 'scarches')})"
+    elif dr_cfg.get("use_scviva"):
+        latent_method = "scVIVA / scVI"
+    else:
+        latent_method = dr_cfg.get("umap_latent") or "PCA"
+
+    # Attrition stats with safe fallbacks
+    raw_cells = _compute_raw_cell_count(module_1_dir, aux_dir)
+    filtered_cells = int(temp_adata.n_obs)
+    filtered_genes = int(temp_adata.n_vars)
+    retained_pct = (
+        round(min(100.0, (100.0 * filtered_cells) / raw_cells), 2)
+        if (raw_cells and raw_cells > 0)
+        else None
+    )
+    n_slides = (
+        int(temp_adata.obs[batch_key].nunique())
+        if (batch_key and batch_key in obs_cols)
+        else None
+    )
+    n_samples = (
+        int(temp_adata.obs[sample_key].nunique())
+        if (sample_key and sample_key in obs_cols)
+        else None
+    )
+
+    # Strictly allowlisted Tier 1 & Tier 2 parameters (gated by executed modules)
+    parameters: Dict[str, Any] = {}
+
+    if has_qc:
+        qc_params = _pick_allowed(
+            qc_cfg,
+            (
+                "threshold_method",
+                "mad_multiplier",
+                "min_sample_cells_for_mad",
+                "min_counts",
+                "min_genes",
+                "min_area",
+                "max_area",
+                "min_dapi",
+                "min_cells",
+                "roi_drop_classes",
+            ),
+        )
+        if qc_cfg.get("roi_geojson_path") or (
+            aux_dir / "qc" / "regions" / "regions_metadata.json"
+        ).exists():
+            qc_params["roi_geojson_used"] = True
+        if qc_params:
+            parameters["qc"] = qc_params
+
+    if has_dimred:
+        dr_params = {"latent_method": latent_method}
+        dr_params.update(
+            _pick_allowed(
+                dr_cfg,
+                (
+                    "n_comps",
+                    "n_neighbors",
+                    "resolution",
+                    "cluster_name",
+                    "n_latent",
+                    "n_layers",
+                    "scviva_spatial_knn",
+                    "scvi_epochs",
+                    "scviva_epochs",
+                    "scanvi_epochs",
+                ),
+            )
+        )
+        parameters["dimred"] = dr_params
+
+    if has_annotate:
+        ann_params = _pick_allowed(
+            ann_cfg,
+            (
+                "chosen_cluster",
+                "CellTypist_anno",
+                "CellTypist_model",
+                "ScType_anno",
+                "ScType_tissue",
+            ),
+        )
+        ann_params.update(
+            _pick_allowed(
+                ann_de_cfg,
+                (
+                    "pval_adj",
+                    "logfoldchange",
+                    "min_expr_frac",
+                    "specificity_margin",
+                    "junk_prefixes",
+                ),
+            )
+        )
+        if ann_params:
+            parameters["annotation"] = ann_params
+
+    if has_spatial_stats or has_muspan:
+        ss_params = _pick_allowed(
+            ss_cfg, ("chosen_cluster", "subsample_fraction", "n_perms_moran")
+        )
+        if has_muspan:
+            ss_params.update(
+                _pick_allowed(
+                    ms_cfg,
+                    ("max_distance", "max_edge_distance", "distance_list", "k_list"),
+                )
+            )
+        if ss_params:
+            parameters["spatial_stats"] = ss_params
+
+    if has_decoupler:
+        dc_params = _pick_allowed(
+            dc_cfg, ("organism", "grn", "dorothea_levels", "celltype_key")
+        )
+        if dc_params:
+            parameters["decoupler"] = dc_params
+
+    if has_cpdb or has_liana or has_causal:
+        ccc_params: Dict[str, Any] = {}
+        if has_cpdb:
+            ccc_params.update(
+                _pick_allowed(
+                    cpdb_cfg,
+                    ("cpdb_version", "microenv_resolution", "use_cellsign", "human"),
+                )
+            )
+        if has_liana:
+            ccc_params.update(
+                _pick_allowed(
+                    liana_cfg,
+                    (
+                        "resource_name",
+                        "bandwidth",
+                        "cutoff",
+                        "nz_prop",
+                        "n_nmf_components",
+                    ),
+                )
+            )
+        if has_causal:
+            ccc_params.update(
+                _pick_allowed(
+                    causal_cfg,
+                    (
+                        "expr_prop",
+                        "num_top_receptors",
+                        "num_top_tfs",
+                        "curation_effort",
+                        "stable_runs",
+                    ),
+                )
+            )
+        if ccc_params:
+            parameters["ccc"] = ccc_params
+
+    if has_cond_de or has_gsea:
+        de_gsea_params: Dict[str, Any] = {}
+        if has_cond_de:
+            de_gsea_params["method"] = "PyDESeq2 (Pseudobulk)"
+            de_gsea_params.update(
+                _pick_allowed(
+                    de_cfg,
+                    ("celltype_col", "treatment_col", "comparisons", "pca_n_top_genes"),
+                )
+            )
+            de_gsea_params.update(
+                _pick_allowed(pb_cfg, ("min_cells", "min_counts", "min_prop"))
+            )
+        if has_gsea:
+            de_gsea_params.update(
+                _pick_allowed(
+                    gsea_cfg,
+                    (
+                        "databases",
+                        "nes_threshold",
+                        "padj_threshold",
+                        "min_size",
+                        "max_size",
+                    ),
+                )
+            )
+        if de_gsea_params:
+            parameters["de_gsea"] = de_gsea_params
+
+    manifest = {
+        "schema_version": "1.0",
+        "pipeline": {
+            "name": "scSpatial-Kit",
+            "version": _get_pipeline_git_version(),
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "analysis_name": analysis_name,
+            "data_type": data_type,
+            "segmentation": segmentation,
+            "seed": _to_json_safe(settings.get("seed")),
+            "batch_key": batch_key if (batch_key and batch_key in obs_cols) else None,
+            "sample_key": sample_key if (sample_key and sample_key in obs_cols) else None,
+            "modules_executed": modules_executed,
+        },
+        "attrition": {
+            "raw_cells": raw_cells,
+            "filtered_cells": filtered_cells,
+            "retained_pct": retained_pct,
+            "filtered_genes": filtered_genes,
+            "n_slides": n_slides,
+            "n_samples": n_samples,
+        },
+        "parameters": parameters,
+    }
+
+    out_path = aux_dir / "pipeline_manifest.json"
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+    logger.info(f"Wrote pipeline provenance manifest to {out_path}")
+
+
 def run_web_backend_prep(
     module_dir: str | Path,
     input_adata_path: str | Path,
@@ -1248,6 +1654,24 @@ def run_web_backend_prep(
 
     with open(module_dir / "dataset_config.json", "w") as f:
         json.dump(backend_config, f, indent=4)
+
+    # 3b. Write Pipeline Provenance Manifest (non-fatal if optional upstream files were cleaned up)
+    try:
+        export_pipeline_manifest_for_web(
+            aux_dir=aux_dir,
+            temp_adata=temp_adata,
+            analysis_name=analysis_name,
+            data_type=data_type,
+            batch_key=batch_key,
+            sample_key=sample_key,
+            celltype_key=celltype_key,
+            settings=settings,
+            tf_zarr_filename=tf_zarr_filename,
+            module_1_dir=module_1_dir,
+            module_8b_dir=module_8b_dir,
+        )
+    except Exception as e:
+        logger.warning(f"Failed to write aux_data/pipeline_manifest.json: {e}")
 
     # 4. Archive
     logger.info(f"\n--- Archiving {module_dir} to {module_dir}.tar ---")
