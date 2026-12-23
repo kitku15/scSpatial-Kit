@@ -1,6 +1,6 @@
 # Spatial Statistics
 
-The **Spatial Statistics** tab explores the physical organization of your tissue per sample, paired with an interactive Vitessce tissue viewer on the right.
+The **Spatial Statistics** tab explores the physical organization of your tissue per sample, paired with an interactive WebGL2 spatial tissue viewer on the right.
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/stats" target="_blank">
@@ -18,4 +18,4 @@ The **Spatial Statistics** tab explores the physical organization of your tissue
 4.  **Spatial Autocorrelation — Moran's *I* (Squidpy):** Ranks spatially variable genes that form coherent anatomical expression patterns rather than random noise.
 5.  **Network Centrality (Squidpy):** Compares Degree and Closeness centrality across cell types to highlight which populations act as structural hubs in the tissue graph.
 
-Hover over any **?** icon for interpretation tips, and use the export buttons to download underlying tables or plots as CSV/PNG.
+Hover over any **?** icon for interpretation tips, use the export buttons to download underlying tables or plots as CSV/PNG, or click **Pin to Report** to include spatial views in the **PDF Summary Report**.

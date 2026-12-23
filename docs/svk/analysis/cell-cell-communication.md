@@ -10,7 +10,7 @@
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-The **Cell-Cell Communication** tab visualizes ligand-receptor signaling networks across cell populations identified by [CellPhoneDB](https://cellphonedb.readthedocs.io/en/latest/RESULTS-DOCUMENTATION.html#method-2-statistical-inference-of-interaction-specificity), paired with a live Spatial/UMAP tissue context viewer.
+The **Cell-Cell Communication** view (**Tab 1: Interactions Overview** of the unified **Cell-Cell Signaling** workspace) visualizes ligand-receptor signaling networks across cell populations identified by [CellPhoneDB](https://cellphonedb.readthedocs.io/en/latest/RESULTS-DOCUMENTATION.html#method-2-statistical-inference-of-interaction-specificity), paired with a synchronized WebGL2 Spatial/UMAP tissue context viewer.
 
 ## Interactive Views (Left) {#hide-me}
 
@@ -31,5 +31,5 @@ Use the top control bar to focus dense networks:
 
 ## Spatial & UMAP Context Viewer (Right) {#hide-me}
 
-*   Switch between **Spatial**, **UMAP**, and **Both** views to see where communicating cell types reside in the tissue.
-*   **Isolate Clusters:** Click any cell type pill in the **Cluster Colors** bar at the bottom—or toggle categories in the Vitessce **Clusters** panel—to isolate specific sender/receiver populations on the map.
+*   Filter by **Slide** and **Sample** and switch between **Spatial**, **UMAP**, and **Both** projections on the synchronized WebGL2 canvas to see where communicating cell types reside in the tissue.
+*   **Isolate Clusters:** Click any cell type pill to isolate specific sender/receiver populations on the map.

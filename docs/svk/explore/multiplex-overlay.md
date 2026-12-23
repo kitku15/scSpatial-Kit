@@ -19,7 +19,7 @@ The **Multiplex Overlay** tab turns your spatial transcriptomics data into an im
 
 *   **Additive RGB Blending:** Add up to 5 gene channels and assign each a distinct color (including colorblind-friendly palettes). Cells expressing multiple genes blend additively (e.g., Red + Green = Yellow).
 *   **Min / Max Contrast & Auto-Contrast:** Fine-tune each channel's dynamic range to suppress background noise, use **Auto-Contrast** for instant scaling, or **Mute / Solo** individual channels to inspect one marker at a time.
-*   **Canvas & Styling:** Adjust point size, filter to specific clusters, toggle background cells, switch between **Dark** and **Light** canvas modes, and download publication-ready PNGs.
+*   **WebGL2 Canvas & Styling:** Rendered on a GPU-accelerated WebGL2 canvas (`MultiplexCanvas`) for responsive panning and zooming across full samples. Adjust point size, filter to specific clusters, toggle background cells, switch between **Dark** and **Light** canvas modes, download publication-ready PNGs, or **Pin to Report** for the PDF Summary Report.
 
 ## Co-Expression & Proximity Analytics {#hide-me}
 

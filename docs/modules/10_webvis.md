@@ -8,8 +8,8 @@
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `primary_annotation` | `String` | `"Broad_Celltype"` | The default cell-type column in `adata.obs` used by Spatial-VisKit across CCC, QC, and violin plots. |
-| `microenv_col` | `String` | `"spatial_microenvironment"` | Column in `adata.obs` defining spatial microenvironments for CellPhoneDB and Vitessce filtering. |
-| `extra_obs_sets` | `Table[DisplayName = obs_col]` | `{}` | Optional map of custom `adata.obs` columns to expose as selectable Vitessce observation sets (e.g., `Disease Type = "DiseaseType"`). Standard columns (`fov`, `sample_id`, `slide_id`, `spatial_microenvironment`, and GeoJSON `roi_class` / `roi_biopsy_id` when present) are auto-appended and deduplicated. |
+| `microenv_col` | `String` | `"spatial_microenvironment"` | Column in `adata.obs` defining spatial microenvironments for CellPhoneDB and Spatial-VisKit filtering. |
+| `extra_obs_sets` | `Table[DisplayName = obs_col]` | `{}` | Optional map of custom `adata.obs` columns to expose as selectable observation sets in Spatial-VisKit (e.g., `Disease Type = "DiseaseType"`). Standard columns (`fov`, `sample_id`, `slide_id`, `spatial_microenvironment`, and GeoJSON `roi_class` / `roi_biopsy_id` when present) are auto-appended and deduplicated. |
 
 ## Example Config
 
@@ -54,7 +54,8 @@ analysis_{analysis_name}/10_WebVisPrep/
 │       ├── cpdb_edges.json                        # Optional (Module 8): CellPhoneDB significant interactions
 │       ├── cpdb_microenvs.json                    # Optional (Module 8): Cell counts per microenvironment × cell type
 │       ├── tf_heatmap_data.json                   # Optional (Module 7): Column min-max [0, 1] scaled marker TF heatmap
-│       └── signature_metadata.json                # Optional (Module 9c): Signature scores by cluster + gene sets
+│       ├── signature_metadata.json                # Optional (Module 9c): Signature scores by cluster + gene sets
+│       └── pipeline_manifest.json                 # Output-gated Tier 1/2 pipeline provenance, QC attrition & parameters
 └── run_<6-char-md5>.tar                           # Tar archive of run_<6-char-md5>/ for transfer
 ```
 
@@ -86,6 +87,7 @@ analysis_{analysis_name}/10_WebVisPrep/
   }
   ```
   *(`tf_zarr_filename` is emitted only when Module 7 `tf_activity_scores.h5ad` is present; `ROI Class` and `ROI Biopsy ID` are auto-appended when `roi_class` / `roi_biopsy_id` exist in `adata.obs`.)*
+- **Pipeline Provenance (`aux_data/pipeline_manifest.json`):** Emitted automatically by `export_pipeline_manifest_for_web()` (schema `1.0`). Records the pipeline git commit, platform (`CosMx`/`Xenium`), segmentation method, executed modules (output-gated to what actually exists in the bundle), pre-/post-QC cell attrition (`raw_cells`, `filtered_cells`, `retained_pct`, `filtered_genes`, `n_slides`, `n_samples`), and allowlisted scientific parameters to auto-populate the **PDF Summary Report** and Methods appendix in Spatial-VisKit.
 
 ## Viewing or Hosting Your Bundle
 
@@ -94,7 +96,7 @@ analysis_{analysis_name}/10_WebVisPrep/
   ```bash
   python upload_to_r2.py --secrets r2_secrets.txt
   ```
-  The uploader sets `Content-Type: application/json` for `.zattrs`, `.zarray`, `.zgroup`, and `.json` files so Zarr and Vitessce stream cleanly over HTTPS.
+  The uploader sets `Content-Type: application/json` for `.zattrs`, `.zarray`, `.zgroup`, and `.json` files so Zarr stores and auxiliary analytics stream cleanly over HTTPS.
 
 ## Core Libraries & Functions Used
 * **[SpatialData](https://spatialdata.scverse.org/)**: Reads Proseg cell boundary polygons (`shapes["cell_boundaries"]`) or raw CosMx/Xenium polygons and exports rounded JSON contours.

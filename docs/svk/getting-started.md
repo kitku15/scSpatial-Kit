@@ -41,7 +41,7 @@ Spatial-VisKit/
    docker compose up --build
    ```
 3. Open your browser to [http://localhost:5173](http://localhost:5173).
-4. Click any dataset card under **Local Datasets on This Device** to open it immediately—no Docker restart is needed when switching between datasets!
+4. Spatial-VisKit automatically discovers local bundles and reads lightweight Zarr metadata (platform such as CosMx/Xenium, cell count, and gene count) for each card. Click any dataset card to open it immediately—no Docker restart is needed when switching between datasets.
 
 To stop the app, press `Ctrl + C` in the terminal window.
 
@@ -58,8 +58,9 @@ If your dataset is hosted on **Cloudflare R2**, **AWS S3**, or any static HTTPS 
    https://spatial-vis-kit.vercel.app/interactive?data=https://pub-xyz.r2.dev/my-dataset&mode=full&title=My%20Study
    ```
 
-!!! tip "Quick Config Tweaks Without Editing Files"
-    Click the **Dataset Settings** gear icon in the top bar at any time to adjust your `primary_annotation`, `slide_col`, `sample_col`, `spatial_key`, or dot size live—and download an updated `dataset_config.json` when you're happy with it.
+!!! tip "Recent Datasets, Switching & Live Config Editing"
+    *   **Recent Datasets & Quick Switching:** Opened local and remote datasets are remembered in your browser's **Recent Datasets** list and can be switched at any time from the workspace header without returning to the landing page.
+    *   **Dataset Settings:** Open the **Dataset Settings** modal to inspect or edit General & Spatial keys (`spatial_key`, `slide_col`, `sample_col`), Annotations & Observation Sets, Display & Embeddings, or raw JSON overrides—and download an updated `dataset_config.json`.
 
 ---
 

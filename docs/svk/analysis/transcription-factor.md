@@ -22,5 +22,5 @@ Switch between three interactive views on the right-hand panel:
 
 ## Synchronized Spatial & UMAP Viewer (Left) {#hide-me}
 
-*   **1-Click Heatmap Sync:** Clicking any cell on the TF heatmap immediately highlights that TF in the **TF Activity** Vitessce viewer (top) and updates the **TF Bar** and **Single-Cell Violin** tabs.
+*   **1-Click Heatmap Sync:** Clicking any cell on the TF heatmap immediately updates the **TF Activity** WebGL2 spatial/UMAP map (top) as well as the **TF Bar** and **Single-Cell Violin** views.
 *   **Context & Isolation:** The bottom viewer shows categorical cell labels for anatomical context. Toggle **UMAP / Spatial** views, filter by Slide/Sample, or click **Isolate Cluster** to focus on a single cell population.

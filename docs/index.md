@@ -112,9 +112,5 @@ scSpatial-Kit seamlessly integrates many open-source tools in the single cell an
     <img src="assets/pydeseq2.png" alt="PyDESeq2 Logo">
   </a>
 
-  <a href="https://vitessce.io/" target="_blank" class="tool-badge">
-    <img src="assets/vitessce.png" alt="Vitessce Logo">
-  </a>
-
 </div>
 

@@ -1,4 +1,4 @@
-# Condition Signaling (Causal)
+# Condition & 3D Signalling Hub
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/conditions-causal" target="_blank">
@@ -10,33 +10,22 @@
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-The **Condition Signaling (Causal)** tab combines [LIANA+](https://liana.readthedocs.io/en/stable/tutorials/notebooks/targeted.html) and [Corneto](https://corneto.org/stable/index.html) outputs to map how extracellular ligand-receptor signals trigger intracellular signaling cascades and downstream Transcription Factors under specific disease or treatment conditions.
+The **Condition & 3D Signalling** view (**Tab 3** of the unified **Cell-Cell Signaling** workspace) combines [LIANA+](https://liana.readthedocs.io/en/stable/tutorials/notebooks/targeted.html), [Corneto](https://corneto.org/stable/index.html) causal signaling networks, and single-cell RNA expression to map how extracellular ligand-receptor signals drive intracellular cascades and downstream Transcription Factors across experimental conditions.
 
-Use the top control bar to select:
+## Controls & Condition Comparison {#hide-me}
 
-1.  **Condition Comparison** (e.g., *Inflamed vs. Uninflamed*).
-2.  **Sender Cell Type** (providing the ligands).
-3.  **Receiver Cell Type** (receiving the signal and changing intracellular TF activity).
+1.  **Condition Comparison:** Choose a pairwise experimental comparison (e.g., *Inflamed vs. Uninflamed*).
+2.  **Sender → Receiver Pair & L–R Focus:** Filter to a specific Sender and Receiver cell type, and optionally focus on an individual Ligand–Receptor interaction (or inspect all active pairs together).
+3.  **Test vs. Reference Slide / Sample Filters:** Compare condition-wide averages or narrow the **Test** and **Reference** groups to specific slides or samples.
+4.  **Metric Mode:** Switch node coloring between differential **$\log_2$ Fold Change** (`log2FC`) and condition-specific **RNA Expression**.
 
-### Condition-Altered Signals (Top-Left) {#hide-me}
+## Three Synchronized Sub-Views {#hide-me}
 
-A dot plot showing ligand-receptor pairs that shift significantly between conditions:
+*   **3D Signalling Scene:** An interactive Three.js layered cascade arranged from **Sender → Ligand → Receptor → Intracellular Cascade → Transcription Factor**, with animated signal flow particles and 3D camera controls.
+*   **2D Pathway Diagram:** A clean, exportable SVG pathway schematic showing activation vs. inhibition edges across the same signaling layers.
+*   **Multi-Sample Tissue Comparison:** Side-by-side WebGL2 spatial maps comparing **Test** vs. **Reference** samples colored by the selected LIANA+ ligand-receptor spatial score.
 
-*   **Red:** Up-regulated in the test condition.
-*   **Blue:** Down-regulated in the test condition.
-*   **Size:** Statistical significance.
+## Node RNA Inspector & Report Pinning {#hide-me}
 
-### Altered TF Activity (Bottom-Left) {#hide-me}
-
-A horizontal bar chart highlighting which Transcription Factors show statistically significant activity shifts inside the *Receiver Cell*.
-
-### Causal Signaling Network (Right) {#hide-me}
-
-An interactive force-directed graph linking active cell-surface Receptors through intracellular proteins/kinases to nuclear Transcription Factors:
-
-*   **Green Nodes:** Receptors
-*   **Grey Nodes:** Intermediate Kinases / Intracellular Proteins
-*   **Purple Nodes:** Transcription Factors
-*   **Solid Lines:** Activation &nbsp;|&nbsp; **Dashed Lines:** Inhibition
-
-*Click and drag nodes to rearrange the network, or hover over nodes and edges for details.*
+*   **Node Inspector:** Click any Ligand, Receptor, Kinase/Intermediate, or Transcription Factor node in the 3D scene or 2D diagram to inspect its condition-specific single-cell RNA expression distributions (Test vs. Reference) and jump directly into **Multiplex Overlay** with the pathway genes.
+*   **Pin to Report:** Capture the active 3D scene, 2D pathway schematic, or multi-sample tissue comparison into the **PDF Summary Report**.

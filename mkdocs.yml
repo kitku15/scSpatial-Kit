@@ -88,6 +88,7 @@ nav:
     - Visualization Tabs:
       - Explore (Lite & Full Mode):
         - Interactive Explorer: svk/explore/interactive-explorer.md
+        - Custom Cohorts & ROIs: svk/explore/cohort-compare.md
         - Cell Type Annotation: svk/explore/cell-type-annotation.md
         - Composition Analysis: svk/explore/composition-analysis.md
         - Multiplex Overlay: svk/explore/multiplex-overlay.md
