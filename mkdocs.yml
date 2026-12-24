@@ -88,10 +88,12 @@ nav:
     - Visualization Tabs:
       - Explore (Lite & Full Mode):
         - Interactive Explorer: svk/explore/interactive-explorer.md
+        - Custom Cohorts & ROIs: svk/explore/cohort-compare.md
         - Cell Type Annotation: svk/explore/cell-type-annotation.md
         - Composition Analysis: svk/explore/composition-analysis.md
         - Multiplex Overlay: svk/explore/multiplex-overlay.md
         - Data Export: svk/explore/data-export.md
+        - Color Settings: svk/explore/color-settings.md
       - Analysis Outputs (Full Mode):
         - Quality Control: svk/analysis/quality-control.md
         - Spatial Statistics: svk/analysis/spatial-statistics.md
@@ -100,4 +102,6 @@ nav:
         - Spatial CCC: svk/analysis/spatial-ccc.md
         - Cell Type DE Analysis: svk/analysis/de-analysis.md
         - Conditions DE Analysis: svk/analysis/conditions-de.md
+        - Gene Set Enrichment (GSEA): svk/analysis/gsea.md
+        - Signature Explorer: svk/analysis/signature-explorer.md
         - Condition Signaling (Causal): svk/analysis/condition-signaling.md

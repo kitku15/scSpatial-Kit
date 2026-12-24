@@ -4,17 +4,20 @@ import gc
 import json
 import re
 import shutil
+import subprocess
 import tarfile
 import warnings
+from datetime import datetime, timezone
 from logging import getLogger
 from pathlib import Path
-from typing import Dict
+from typing import Any, Dict, Optional
 
 import anndata as ad
 import numpy as np
 import pandas as pd
 import scanpy as sc
 import scipy.sparse as sp
+import zarr
 
 warnings.filterwarnings("ignore")
 logger = getLogger(__name__)
@@ -126,15 +129,33 @@ def export_spatial_stats_for_web(mod5_dir: Path, mod6_dir: Path, out_dir: Path) 
                 shutil.copy(morph_files[0], sample_out / "morphometrics.csv")
 
 
+QC_HIST_METRICS = ["total_counts", "n_genes_by_counts", "area", "nucleus_signal"]
+
+
+def _compute_metric_histograms(df: pd.DataFrame) -> dict:
+    hist_dict = {}
+    for col in QC_HIST_METRICS:
+        if col in df.columns:
+            data = df[col].dropna()
+            if len(data) > 0:
+                counts, edges = np.histogram(data, bins=100)
+                hist_dict[col] = {
+                    "counts": counts.tolist(),
+                    "edges": np.round(edges, 2).tolist(),
+                }
+    return hist_dict
+
+
 def export_qc_for_web(mod1_dir: Path, out_dir: Path) -> None:
     target_qc_dir = out_dir / "qc"
     target_qc_dir.mkdir(parents=True, exist_ok=True)
 
-    qc_csvs = list(mod1_dir.rglob("qc_metrics.csv"))
-    qc_jsons = list(mod1_dir.rglob("qc_thresholds.json"))
+    qc_csvs = sorted(mod1_dir.rglob("qc_metrics.csv"))
+    qc_jsons = sorted(mod1_dir.rglob("qc_thresholds.json"))
 
     histograms_by_slide, thresholds_by_slide = {}, {}
     all_dfs = []
+    all_by_sample_dfs: Dict[str, list[pd.DataFrame]] = {}
 
     for json_path in qc_jsons:
         slide_name = json_path.parent.name
@@ -143,6 +164,15 @@ def export_qc_for_web(mod1_dir: Path, out_dir: Path) -> None:
         with open(json_path, "r") as f:
             thresholds_by_slide[slide_name] = json.load(f)
 
+    # Track whether any sample label appears on multiple slides so "All" stays collision-free
+    slide_sample_counts: Dict[str, int] = {}
+    for slide_name, t_dict in thresholds_by_slide.items():
+        if isinstance(t_dict.get("by_sample"), dict):
+            for s_key in t_dict["by_sample"]:
+                slide_sample_counts[str(s_key)] = (
+                    slide_sample_counts.get(str(s_key), 0) + 1
+                )
+
     for csv_path in qc_csvs:
         slide_name = csv_path.parent.name
         if slide_name == mod1_dir.name:
@@ -150,40 +180,188 @@ def export_qc_for_web(mod1_dir: Path, out_dir: Path) -> None:
 
         df = pd.read_csv(csv_path)
         all_dfs.append(df)
-        histograms_by_slide[slide_name] = {}
-        for col in ["total_counts", "n_genes_by_counts", "area", "nucleus_signal"]:
-            if col in df.columns:
-                data = df[col].dropna()
-                if len(data) > 0:
-                    counts, edges = np.histogram(data, bins=100)
-                    histograms_by_slide[slide_name][col] = {
-                        "counts": counts.tolist(),
-                        "edges": np.round(edges, 2).tolist(),
-                    }
+        slide_hist = _compute_metric_histograms(df)
+
+        # Optional per-sample pre-filter histograms (PR #13 MAD mode or sample_id column)
+        slide_thresh = thresholds_by_slide.get(slide_name, {})
+        sample_col = slide_thresh.get("sample_key")
+        if not sample_col or sample_col not in df.columns:
+            sample_col = "sample_id" if "sample_id" in df.columns else None
+
+        if sample_col and sample_col in df.columns:
+            by_sample_hist = {}
+            valid_sample_df = df[df[sample_col].notna()]
+            for s_val, sub_df in valid_sample_df.groupby(
+                valid_sample_df[sample_col].astype(str), sort=True
+            ):
+                s_hist = _compute_metric_histograms(sub_df)
+                if s_hist:
+                    by_sample_hist[s_val] = s_hist
+                    agg_key = (
+                        f"{slide_name}_{s_val}"
+                        if slide_sample_counts.get(s_val, 0) > 1
+                        else s_val
+                    )
+                    all_by_sample_dfs.setdefault(agg_key, []).append(sub_df)
+            if by_sample_hist:
+                slide_hist["by_sample"] = by_sample_hist
+
+        histograms_by_slide[slide_name] = slide_hist
 
     if all_dfs:
         combined_df = pd.concat(all_dfs, ignore_index=True)
-        histograms_by_slide["All"] = {}
-        for col in ["total_counts", "n_genes_by_counts", "area", "nucleus_signal"]:
-            if col in combined_df.columns:
-                data = combined_df[col].dropna()
-                if len(data) > 0:
-                    counts, edges = np.histogram(data, bins=100)
-                    histograms_by_slide["All"][col] = {
-                        "counts": counts.tolist(),
-                        "edges": np.round(edges, 2).tolist(),
-                    }
+        all_hist = _compute_metric_histograms(combined_df)
+        if all_by_sample_dfs:
+            all_hist["by_sample"] = {
+                s_key: _compute_metric_histograms(pd.concat(dfs, ignore_index=True))
+                for s_key, dfs in sorted(all_by_sample_dfs.items())
+            }
+        histograms_by_slide["All"] = all_hist
+
         if thresholds_by_slide:
-            thresholds_by_slide["All"] = list(thresholds_by_slide.values())[0]
+            first_thresh = next(iter(thresholds_by_slide.values()))
+            all_thresh = dict(first_thresh)
+            merged_by_sample = {}
+            mad_detected = False
+            detected_sample_key = all_thresh.get("sample_key")
+
+            for slide_name, t_dict in thresholds_by_slide.items():
+                if t_dict.get("threshold_method") == "mad" and isinstance(
+                    t_dict.get("by_sample"), dict
+                ):
+                    mad_detected = True
+                    if not detected_sample_key and t_dict.get("sample_key"):
+                        detected_sample_key = t_dict["sample_key"]
+                    for s_key, s_entry in t_dict["by_sample"].items():
+                        s_str = str(s_key)
+                        out_key = (
+                            f"{slide_name}_{s_str}"
+                            if slide_sample_counts.get(s_str, 0) > 1
+                            else s_str
+                        )
+                        merged_by_sample[out_key] = s_entry
+
+            if mad_detected and merged_by_sample:
+                all_thresh["threshold_method"] = "mad"
+                if detected_sample_key:
+                    all_thresh["sample_key"] = detected_sample_key
+                all_thresh["by_sample"] = merged_by_sample
+
+            thresholds_by_slide["All"] = all_thresh
 
     with open(target_qc_dir / "qc_histograms.json", "w") as f:
         json.dump(histograms_by_slide, f)
     with open(target_qc_dir / "qc_thresholds.json", "w") as f:
         json.dump(thresholds_by_slide, f)
 
+    # Export PR #13 GeoJSON ROI region QC summary CSVs if present
+    regions_meta: Dict[str, Dict[str, list[str]]] = {"slides": {}}
+    for regions_dir in sorted(mod1_dir.rglob("regions")):
+        if not regions_dir.is_dir():
+            continue
+        csv_files = sorted(regions_dir.glob("*.csv"))
+        if not csv_files:
+            continue
+        slide_name = regions_dir.parent.name
+        if slide_name == mod1_dir.name:
+            slide_name = "Slide_1"
+        dest_dir = target_qc_dir / "regions" / slide_name
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        copied = []
+        for csv_file in csv_files:
+            shutil.copy(csv_file, dest_dir / csv_file.name)
+            copied.append(csv_file.name)
+        regions_meta["slides"][slide_name] = copied
+
+    if regions_meta["slides"]:
+        with open(target_qc_dir / "regions" / "regions_metadata.json", "w") as f:
+            json.dump(regions_meta, f, indent=2)
+
+
+def _align_polygons_to_centroids(
+    slide_polys: Dict[str, list],
+    adata_obs: pd.DataFrame,
+    spatial_coords: Optional[np.ndarray],
+    slide_id: str,
+) -> Dict[str, list]:
+    """Detect and correct axis inversions (e.g., ProSeg Y-axis flip) or constant
+    translation offsets between extracted polygons and adata.obsm[spatial_key]."""
+    if not slide_polys or spatial_coords is None or len(spatial_coords) == 0:
+        return slide_polys
+
+    obs_to_pos = {str(name): i for i, name in enumerate(adata_obs.index)}
+    zx, zy, px, py = [], [], [], []
+    for obs_name, coords in slide_polys.items():
+        pos = obs_to_pos.get(str(obs_name))
+        if pos is None or not coords:
+            continue
+        arr = np.asarray(coords, dtype=np.float64)
+        if arr.ndim != 2 or arr.shape[1] < 2:
+            continue
+        zx.append(float(spatial_coords[pos, 0]))
+        zy.append(float(spatial_coords[pos, 1]))
+        px.append(float(arr[:, 0].mean()))
+        py.append(float(arr[:, 1].mean()))
+        if len(zx) >= 2000:
+            break
+
+    if len(zx) < 5:
+        return slide_polys
+
+    zx_arr, zy_arr = np.asarray(zx), np.asarray(zy)
+    px_arr, py_arr = np.asarray(px), np.asarray(py)
+
+    flip_x = False
+    flip_y = False
+    if np.std(zx_arr) > 1e-6 and np.std(px_arr) > 1e-6:
+        if float(np.corrcoef(zx_arr, px_arr)[0, 1]) < -0.5:
+            flip_x = True
+    if np.std(zy_arr) > 1e-6 and np.std(py_arr) > 1e-6:
+        if float(np.corrcoef(zy_arr, py_arr)[0, 1]) < -0.5:
+            flip_y = True
+
+    x_offset = (
+        float(np.median(zx_arr + px_arr))
+        if flip_x
+        else float(np.median(zx_arr - px_arr))
+    )
+    y_offset = (
+        float(np.median(zy_arr + py_arr))
+        if flip_y
+        else float(np.median(zy_arr - py_arr))
+    )
+
+    needs_shift = (not flip_x and abs(x_offset) > 5.0) or (
+        not flip_y and abs(y_offset) > 5.0
+    )
+    if not (flip_x or flip_y or needs_shift):
+        return slide_polys
+
+    logger.info(
+        f"Slide {slide_id}: Auto-aligning polygons to spatial centroids "
+        f"(flip_x={flip_x}, flip_y={flip_y}, x_off={x_offset:.1f}, y_off={y_offset:.1f})"
+    )
+
+    aligned: Dict[str, list] = {}
+    for obs_name, coords in slide_polys.items():
+        arr = np.asarray(coords, dtype=np.float64)
+        if flip_x:
+            arr[:, 0] = x_offset - arr[:, 0]
+        elif abs(x_offset) > 5.0:
+            arr[:, 0] = arr[:, 0] + x_offset
+        if flip_y:
+            arr[:, 1] = y_offset - arr[:, 1]
+        elif abs(y_offset) > 5.0:
+            arr[:, 1] = arr[:, 1] + y_offset
+        aligned[obs_name] = np.round(arr, 1).tolist()
+    return aligned
+
 
 def _extract_proseg_polygons(
-    proseg_zarr_dir: str, adata_obs: pd.DataFrame, slide_id: str
+    proseg_zarr_dir: str,
+    adata_obs: pd.DataFrame,
+    slide_id: str,
+    spatial_coords: Optional[np.ndarray] = None,
 ) -> Dict[str, list]:
     import spatialdata
 
@@ -225,11 +403,16 @@ def _extract_proseg_polygons(
                     if geom.geom_type != "Polygon":
                         continue
 
-                    coords = np.array(geom.exterior.coords)[:, :2].tolist()
+                    simplified = geom.simplify(1.0, preserve_topology=True)
+                    if simplified.geom_type == "Polygon" and not simplified.is_empty:
+                        geom = simplified
+                    coords = np.round(np.array(geom.exterior.coords)[:, :2], 1).tolist()
                     slide_polys[obs_name] = coords
     except Exception as e:
         logger.error(f"Failed to parse Proseg Zarr: {e}")
-    return slide_polys
+    return _align_polygons_to_centroids(
+        slide_polys, adata_obs, spatial_coords, slide_id
+    )
 
 
 def _extract_cosmx_polygons(
@@ -325,7 +508,7 @@ def _extract_xenium_polygons(
 
 def export_segmentations_for_web(
     adata_path: Path, data_type: str, settings: dict, out_dir: Path
-) -> None:
+) -> bool:
     logger.info("\n--- Extracting Cell Segmentations ---")
 
     # SWE Upgrade: Backed mode for memory optimization! We only need `.obs` and `.obsm`.
@@ -372,7 +555,10 @@ def export_segmentations_for_web(
 
         if proseg_zarr_dir and Path(proseg_zarr_dir).exists():
             slide_polys = _extract_proseg_polygons(
-                proseg_zarr_dir, adata_obs_sub, slide_id
+                proseg_zarr_dir,
+                adata_obs_sub,
+                slide_id,
+                spatial_coords=spatial_coords,
             )
         elif (
             data_type == "CosMx" and raw_dataset_dir and Path(raw_dataset_dir).exists()
@@ -398,6 +584,10 @@ def export_segmentations_for_web(
                 if m["microenv"]:
                     seg_by_microenv.setdefault(m["microenv"], {})[obs_name] = coords
 
+    if not seg_all:
+        logger.info("No cell boundaries found to export; skipping segmentation files.")
+        return False
+
     seg_dir = out_dir / "segmentations"
     seg_dir.mkdir(parents=True, exist_ok=True)
 
@@ -417,6 +607,7 @@ def export_segmentations_for_web(
     logger.info(
         f"Successfully exported {len(seg_all)} cell boundaries across all subsets."
     )
+    return True
 
 
 def export_de_analysis_for_web(mod3_dir: Path, out_dir: Path) -> None:
@@ -913,8 +1104,418 @@ def prepare_zarr_for_fastapi(
 
     logger.info(f"Saving optimized Zarr to {output_zarr.name}...")
     adata.write_zarr(output_zarr)
+    try:
+        zarr.consolidate_metadata(str(output_zarr))
+    except Exception as e:
+        logger.warning(
+            f"Failed to consolidate Zarr metadata for {output_zarr.name}: {e}"
+        )
     gc.collect()
     return adata
+
+
+def _to_json_safe(value: Any) -> Any:
+    """Convert numpy/Path/tuple values into JSON-serializable primitives."""
+    if isinstance(value, (bool, int, float, str)) or value is None:
+        return value
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, (list, tuple, set)):
+        return [_to_json_safe(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _to_json_safe(v) for k, v in value.items()}
+    return str(value)
+
+
+def _pick_allowed(source: Optional[dict], allowed_keys: tuple[str, ...]) -> Dict[str, Any]:
+    """Return only explicitly allowlisted Tier 1/2 scientific parameters."""
+    if not isinstance(source, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for key in allowed_keys:
+        val = source.get(key)
+        if val is None or val == "":
+            continue
+        out[key] = _to_json_safe(val)
+    return out
+
+
+def _get_pipeline_git_version() -> str:
+    """Best-effort short git SHA/tag for reproducibility; never raises."""
+    repo_dir = Path(__file__).resolve().parent
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(repo_dir),
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        sha = (res.stdout or "").strip()
+        if res.returncode == 0 and sha:
+            return sha
+    except Exception:
+        pass
+    return "unknown"
+
+
+def _compute_raw_cell_count(module_1_dir: Optional[Path], aux_dir: Path) -> Optional[int]:
+    """Safely derive raw pre-QC cell count from qc_metrics.csv or qc_histograms.json."""
+    # 1. Preferred: exact row count from 1_QualityControl/*/qc_metrics.csv
+    if module_1_dir and module_1_dir.exists():
+        try:
+            csv_files = sorted(module_1_dir.rglob("qc_metrics.csv"))
+            if csv_files:
+                total = 0
+                for csv_path in csv_files:
+                    with open(csv_path, "r", encoding="utf-8", errors="ignore") as f:
+                        # Subtract 1 for header row
+                        n_rows = sum(1 for _ in f) - 1
+                        if n_rows > 0:
+                            total += n_rows
+                if total > 0:
+                    return int(total)
+        except Exception as e:
+            logger.warning(f"Could not compute raw cell count from qc_metrics.csv: {e}")
+
+    # 2. Fallback: sum bin counts from aux_data/qc/qc_histograms.json
+    hist_path = aux_dir / "qc" / "qc_histograms.json"
+    if hist_path.exists():
+        try:
+            with open(hist_path, "r", encoding="utf-8") as f:
+                hists = json.load(f)
+            if isinstance(hists, dict) and hists:
+                entry = hists.get("All") or next(iter(hists.values()))
+                counts = (entry or {}).get("total_counts", {}).get("counts")
+                if isinstance(counts, list) and counts:
+                    total = int(sum(int(c) for c in counts if c is not None))
+                    if total > 0:
+                        return total
+        except Exception as e:
+            logger.warning(f"Could not compute raw cell count from qc_histograms.json: {e}")
+
+    return None
+
+
+def export_pipeline_manifest_for_web(
+    aux_dir: Path,
+    temp_adata: ad.AnnData,
+    analysis_name: str,
+    data_type: str,
+    batch_key: str,
+    sample_key: str,
+    celltype_key: str,
+    settings: dict,
+    tf_zarr_filename: Optional[str],
+    module_1_dir: Optional[Path] = None,
+    module_8b_dir: Optional[Path] = None,
+) -> None:
+    """Emit aux_data/pipeline_manifest.json with output-gated Tier 1/2 provenance."""
+    settings = settings or {}
+    mods = settings.get("modules", {}) or {}
+    qc_cfg = mods.get("QualityControl", {}) or {}
+    dr_cfg = mods.get("DimensionReduction", {}) or {}
+    ann_cfg = mods.get("Annotate", {}) or {}
+    ann_de_cfg = ann_cfg.get("DE_params", {}) or {}
+    ss_cfg = mods.get("SpatialStat", {}) or {}
+    ms_cfg = mods.get("MuSpan", {}) or {}
+    dc_cfg = mods.get("Decoupler", {}) or {}
+    cpdb_cfg = mods.get("Cellphonedb", {}) or {}
+    liana_cfg = mods.get("LIANA", {}) or {}
+    causal_cfg = mods.get("LIANA_Causal", {}) or {}
+    de_cfg = mods.get("DEAnalysis", {}) or {}
+    pb_cfg = mods.get("Pseudobulk", {}) or {}
+    gsea_cfg = mods.get("GSEA", {}) or {}
+
+    obs_cols = list(temp_adata.obs.columns)
+    obsm_keys = list(temp_adata.obsm.keys())
+
+    # Detect actually executed modules from real generated artifacts (never raw TOML alone)
+    has_qc = (aux_dir / "qc" / "qc_thresholds.json").exists() or (
+        aux_dir / "qc" / "qc_histograms.json"
+    ).exists()
+    has_dimred = any(k.startswith("X_umap") for k in obsm_keys) or any(
+        re.search(r"_n\d+_r[\d.]+$", str(c)) for c in obs_cols
+    )
+    has_annotate = (aux_dir / "de_analysis" / "de_metadata.json").exists() or bool(
+        celltype_key and celltype_key in obs_cols
+    )
+    spatial_stats_dir = aux_dir / "spatial_stats"
+    has_spatial_stats = spatial_stats_dir.exists() and any(spatial_stats_dir.iterdir())
+    has_muspan = spatial_stats_dir.exists() and any(
+        spatial_stats_dir.rglob("cross_pcf_all.json")
+    )
+    has_decoupler = bool(tf_zarr_filename) or (aux_dir / "tf_heatmap_data.json").exists()
+    has_cpdb = (aux_dir / "cpdb_edges.json").exists()
+    has_liana = bool(
+        module_8b_dir
+        and (
+            (module_8b_dir / "lrdata.h5ad").exists()
+            or (module_8b_dir / "nmf_adata.h5ad").exists()
+        )
+    )
+    has_causal = (aux_dir / "causal_ccc" / "causal_metadata.json").exists()
+    has_cond_de = (
+        aux_dir / "conditions_de_analysis" / "conditions_de_metadata.json"
+    ).exists()
+    has_gsea = (aux_dir / "gsea" / "gsea_metadata.json").exists()
+    has_signatures = (aux_dir / "signature_metadata.json").exists()
+
+    modules_executed = []
+    if has_qc:
+        modules_executed.append("QualityControl")
+    if has_dimred:
+        modules_executed.append("DimensionReduction")
+    if has_annotate:
+        modules_executed.append("Annotate")
+    if has_spatial_stats:
+        modules_executed.append("SpatialStat")
+    if has_muspan:
+        modules_executed.append("MuSpan")
+    if has_decoupler:
+        modules_executed.append("Decoupler")
+    if has_cpdb:
+        modules_executed.append("Cellphonedb")
+    if has_liana:
+        modules_executed.append("LIANA")
+    if has_causal:
+        modules_executed.append("LIANA_Causal")
+    if has_cond_de:
+        modules_executed.append("DEAnalysis")
+    if has_gsea:
+        modules_executed.append("GSEA")
+    if has_signatures:
+        modules_executed.append("SignatureScoring")
+    modules_executed.append("WebVisPrep")
+
+    # Segmentation & latent method labels (no local paths)
+    has_proseg_z = any(
+        str(c).lower() in ("centroid_z", "z", "z_location") for c in obs_cols
+    )
+    segmentation = (
+        "Proseg" if (qc_cfg.get("proseg_zarr_path") or has_proseg_z) else "Vendor"
+    )
+
+    if dr_cfg.get("use_scanvi"):
+        latent_method = f"scANVI ({dr_cfg.get('scanvi_mode', 'scarches')})"
+    elif dr_cfg.get("use_scviva"):
+        latent_method = "scVIVA / scVI"
+    else:
+        latent_method = dr_cfg.get("umap_latent") or "PCA"
+
+    # Attrition stats with safe fallbacks
+    raw_cells = _compute_raw_cell_count(module_1_dir, aux_dir)
+    filtered_cells = int(temp_adata.n_obs)
+    filtered_genes = int(temp_adata.n_vars)
+    retained_pct = (
+        round(min(100.0, (100.0 * filtered_cells) / raw_cells), 2)
+        if (raw_cells and raw_cells > 0)
+        else None
+    )
+    n_slides = (
+        int(temp_adata.obs[batch_key].nunique())
+        if (batch_key and batch_key in obs_cols)
+        else None
+    )
+    n_samples = (
+        int(temp_adata.obs[sample_key].nunique())
+        if (sample_key and sample_key in obs_cols)
+        else None
+    )
+
+    # Strictly allowlisted Tier 1 & Tier 2 parameters (gated by executed modules)
+    parameters: Dict[str, Any] = {}
+
+    if has_qc:
+        qc_params = _pick_allowed(
+            qc_cfg,
+            (
+                "threshold_method",
+                "mad_multiplier",
+                "min_sample_cells_for_mad",
+                "min_counts",
+                "min_genes",
+                "min_area",
+                "max_area",
+                "min_dapi",
+                "min_cells",
+                "roi_drop_classes",
+            ),
+        )
+        if qc_cfg.get("roi_geojson_path") or (
+            aux_dir / "qc" / "regions" / "regions_metadata.json"
+        ).exists():
+            qc_params["roi_geojson_used"] = True
+        if qc_params:
+            parameters["qc"] = qc_params
+
+    if has_dimred:
+        dr_params = {"latent_method": latent_method}
+        dr_params.update(
+            _pick_allowed(
+                dr_cfg,
+                (
+                    "n_comps",
+                    "n_neighbors",
+                    "resolution",
+                    "cluster_name",
+                    "n_latent",
+                    "n_layers",
+                    "scviva_spatial_knn",
+                    "scvi_epochs",
+                    "scviva_epochs",
+                    "scanvi_epochs",
+                ),
+            )
+        )
+        parameters["dimred"] = dr_params
+
+    if has_annotate:
+        ann_params = _pick_allowed(
+            ann_cfg,
+            (
+                "chosen_cluster",
+                "CellTypist_anno",
+                "CellTypist_model",
+                "ScType_anno",
+                "ScType_tissue",
+            ),
+        )
+        ann_params.update(
+            _pick_allowed(
+                ann_de_cfg,
+                (
+                    "pval_adj",
+                    "logfoldchange",
+                    "min_expr_frac",
+                    "specificity_margin",
+                    "junk_prefixes",
+                ),
+            )
+        )
+        if ann_params:
+            parameters["annotation"] = ann_params
+
+    if has_spatial_stats or has_muspan:
+        ss_params = _pick_allowed(
+            ss_cfg, ("chosen_cluster", "subsample_fraction", "n_perms_moran")
+        )
+        if has_muspan:
+            ss_params.update(
+                _pick_allowed(
+                    ms_cfg,
+                    ("max_distance", "max_edge_distance", "distance_list", "k_list"),
+                )
+            )
+        if ss_params:
+            parameters["spatial_stats"] = ss_params
+
+    if has_decoupler:
+        dc_params = _pick_allowed(
+            dc_cfg, ("organism", "grn", "dorothea_levels", "celltype_key")
+        )
+        if dc_params:
+            parameters["decoupler"] = dc_params
+
+    if has_cpdb or has_liana or has_causal:
+        ccc_params: Dict[str, Any] = {}
+        if has_cpdb:
+            ccc_params.update(
+                _pick_allowed(
+                    cpdb_cfg,
+                    ("cpdb_version", "microenv_resolution", "use_cellsign", "human"),
+                )
+            )
+        if has_liana:
+            ccc_params.update(
+                _pick_allowed(
+                    liana_cfg,
+                    (
+                        "resource_name",
+                        "bandwidth",
+                        "cutoff",
+                        "nz_prop",
+                        "n_nmf_components",
+                    ),
+                )
+            )
+        if has_causal:
+            ccc_params.update(
+                _pick_allowed(
+                    causal_cfg,
+                    (
+                        "expr_prop",
+                        "num_top_receptors",
+                        "num_top_tfs",
+                        "curation_effort",
+                        "stable_runs",
+                    ),
+                )
+            )
+        if ccc_params:
+            parameters["ccc"] = ccc_params
+
+    if has_cond_de or has_gsea:
+        de_gsea_params: Dict[str, Any] = {}
+        if has_cond_de:
+            de_gsea_params["method"] = "PyDESeq2 (Pseudobulk)"
+            de_gsea_params.update(
+                _pick_allowed(
+                    de_cfg,
+                    ("celltype_col", "treatment_col", "comparisons", "pca_n_top_genes"),
+                )
+            )
+            de_gsea_params.update(
+                _pick_allowed(pb_cfg, ("min_cells", "min_counts", "min_prop"))
+            )
+        if has_gsea:
+            de_gsea_params.update(
+                _pick_allowed(
+                    gsea_cfg,
+                    (
+                        "databases",
+                        "nes_threshold",
+                        "padj_threshold",
+                        "min_size",
+                        "max_size",
+                    ),
+                )
+            )
+        if de_gsea_params:
+            parameters["de_gsea"] = de_gsea_params
+
+    manifest = {
+        "schema_version": "1.0",
+        "pipeline": {
+            "name": "scSpatial-Kit",
+            "version": _get_pipeline_git_version(),
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "analysis_name": analysis_name,
+            "data_type": data_type,
+            "segmentation": segmentation,
+            "seed": _to_json_safe(settings.get("seed")),
+            "batch_key": batch_key if (batch_key and batch_key in obs_cols) else None,
+            "sample_key": sample_key if (sample_key and sample_key in obs_cols) else None,
+            "modules_executed": modules_executed,
+        },
+        "attrition": {
+            "raw_cells": raw_cells,
+            "filtered_cells": filtered_cells,
+            "retained_pct": retained_pct,
+            "filtered_genes": filtered_genes,
+            "n_slides": n_slides,
+            "n_samples": n_samples,
+        },
+        "parameters": parameters,
+    }
+
+    out_path = aux_dir / "pipeline_manifest.json"
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+    logger.info(f"Wrote pipeline provenance manifest to {out_path}")
 
 
 def run_web_backend_prep(
@@ -955,14 +1556,17 @@ def run_web_backend_prep(
         Path(input_adata_path), zarr_path, spatial_key, module_8b_dir, module_9c_dir
     )
 
+    tf_zarr_filename = None
     tf_input_adata_path = module_7_dir / "tf_activity_scores.h5ad"
     if tf_input_adata_path.exists():
+        tf_zarr_name = f"adata_{analysis_name}_tf_web.zarr"
         prepare_zarr_for_fastapi(
             tf_input_adata_path,
-            module_dir / f"adata_{analysis_name}_tf_web.zarr",
+            module_dir / tf_zarr_name,
             spatial_key,
             None,
         )
+        tf_zarr_filename = tf_zarr_name
 
     # 2. Collect Auxiliary Data
     logger.info("\n--- Collecting Pre-Computed Analytics for Backend ---")
@@ -977,7 +1581,9 @@ def run_web_backend_prep(
 
     export_spatial_stats_for_web(module_5_dir, module_6_dir, aux_dir)
     export_qc_for_web(module_1_dir, aux_dir)
-    export_segmentations_for_web(Path(input_adata_path), data_type, settings, aux_dir)
+    has_segmentations = export_segmentations_for_web(
+        Path(input_adata_path), data_type, settings, aux_dir
+    )
     export_de_analysis_for_web(module_3_dir, aux_dir)
 
     tf_heatmap_src = module_7_dir / "tf_heatmap_data.json"
@@ -1021,6 +1627,8 @@ def run_web_backend_prep(
         ("Sample ID", sample_key),
         ("Slide ID", batch_key),
         ("Spatial Microenvironment", microenv_key),
+        ("ROI Class", "roi_class"),
+        ("ROI Biopsy ID", "roi_biopsy_id"),
     ]
     for d_name, d_col in defaults:
         if d_col and d_col in temp_adata.obs.columns:
@@ -1035,14 +1643,35 @@ def run_web_backend_prep(
         "slide_col": batch_key if batch_key in temp_adata.obs.columns else None,
         "sample_col": sample_key if sample_key in temp_adata.obs.columns else None,
         "primary_annotation": celltype_key,
+        "has_segmentations": has_segmentations,
         "dynamic_annotations": [
             {"name": f"Cell Clusters ({dr_prefix})", "prefix": dr_prefix}
         ],
         "extra_obs_sets": extra_obs_sets,
     }
+    if tf_zarr_filename:
+        backend_config["tf_zarr_filename"] = tf_zarr_filename
 
     with open(module_dir / "dataset_config.json", "w") as f:
         json.dump(backend_config, f, indent=4)
+
+    # 3b. Write Pipeline Provenance Manifest (non-fatal if optional upstream files were cleaned up)
+    try:
+        export_pipeline_manifest_for_web(
+            aux_dir=aux_dir,
+            temp_adata=temp_adata,
+            analysis_name=analysis_name,
+            data_type=data_type,
+            batch_key=batch_key,
+            sample_key=sample_key,
+            celltype_key=celltype_key,
+            settings=settings,
+            tf_zarr_filename=tf_zarr_filename,
+            module_1_dir=module_1_dir,
+            module_8b_dir=module_8b_dir,
+        )
+    except Exception as e:
+        logger.warning(f"Failed to write aux_data/pipeline_manifest.json: {e}")
 
     # 4. Archive
     logger.info(f"\n--- Archiving {module_dir} to {module_dir}.tar ---")

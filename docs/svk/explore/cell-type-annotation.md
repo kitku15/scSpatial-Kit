@@ -1,24 +1,30 @@
 # Cell Type Annotation
 
-The **Cell Type Annotation** tab allows you to track how cells are classified across different metadata columns, clustering resolutions, or annotations.
+The **Cell Type Annotation** tab helps you compare how cells are classified across different clustering resolutions, automated annotators (e.g., CellTypist, ScType), or manual labels—and verify cluster identity with spatial context and marker genes.
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/annotation" target="_blank">
-    <img src="svk/assets/annotation.png"
+    <img src="../../assets/annotation.png"
          alt="annotation tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-At the center of this tab is an interactive Sankey diagram. It visualizes the flow of cells from one categorical state to another.
+## Sankey Flow & Agreement Metrics {#hide-me}
 
-*   Use the dropdowns at the top to select the metadata columns you want to compare (e.g., Step 1: *Slide ID* → Step 2: *Cell Lineage* → Step 3: *Cell Type*).
-*   Click the **+ Add Flow Step** button to introduce more layers to the comparison. You can remove steps using the **✕** button next to the respective dropdown.
+*   **Multi-Step Sankey Diagram:** Choose metadata columns at the top (e.g., *Slide ID* → *Cell Lineage* → *Cell Type*) and click **+ Add Flow Step** to add extra layers. Use the **Min-Flow Slider** to hide tiny noisy connections and keep the diagram readable.
+*   **Confusion & Jaccard Matrices:** Switch from the Sankey diagram to a Confusion or Jaccard overlap heatmap to inspect exact pairwise agreement, accompanied by summary **ARI**, **NMI**, and **Purity** scores.
 
-The Insights panel on the right provides precise numerical breakdowns as you interact with the diagram:
+## Interactive Insights, Spatial Preview & Marker Genes {#hide-me}
 
-*   Hovering over any cluster block reveals the total number of cells assigned to that label.
-*   See where the cells in the current cluster originated from in the previous step, complete with cell counts and percentages.
-*   See how a specific cluster splits apart and maps to new labels in the subsequent step.
+Clicking any cluster block (node) or connecting flow (bridge) opens the right-hand Insights panel:
+
+*   **Bidirectional Flow Breakdown:** See exact cell counts and percentages showing where cells came from in the previous step and how they split in the next step.
+*   **Linked Spatial / UMAP Preview:** Instantly inspect where the selected cluster or split population sits on the tissue or UMAP.
+*   **Top Marker Genes:** When cluster DE results are available, the panel automatically lists the top biological marker genes (with fold-change and adjusted p-value) for the clicked cluster.
+
+## Relabel Sandbox {#hide-me}
+
+Use the built-in **Relabel Sandbox** to draft custom cluster-to-cell-type mappings interactively and download your finalized relabeling table as a CSV.

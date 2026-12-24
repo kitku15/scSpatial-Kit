@@ -1,21 +1,29 @@
 # Composition Analysis
 
-The **Composition Analysis** tab dynamically builds stacked bar charts to help you quantify and compare tissue heterogeneity across different samples, clusters, or disease states.
+The **Composition Analysis** tab quantifies and statistically compares cell-type abundance across slides, samples, microenvironments, or disease conditions.
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/composition" target="_blank">
-    <img src="svk/assets/composition.png"
+    <img src="../../assets/composition.png"
          alt="composition tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-You can build complex cross-tabulations using three simple steps located in the top control panel:
+## Building Comparisons {#hide-me}
 
-1.  **Filter By (Optional - Col A):** Restrict the analysis to a specific subset of cells. For example, you can choose to only analyze the composition of cells where `Cell Lineage` is equal to `Immune`.
-2.  **X-Axis Group (Col C):** Defines the grouping on the X-axis. For example, selecting `Disease Type` or `Sample ID` will create a separate bar for each unique condition/sample.
-3.  **Breakdown / Colors (Col B):** Defines what the colored slices inside each bar represent. For example, selecting `Cell Type` will color the bar based on the proportion of different cell types.
+1.  **Filter By (Optional):** Restrict the analysis to a specific cell subset (for example, analyze only cells where `Cell Lineage` equals `Immune`).
+2.  **X-Axis Group:** Choose what each bar or column represents (e.g., `Sample ID`, `Disease Type`, or `Spatial Microenvironment`).
+3.  **Breakdown / Colors:** Choose the category measured inside each group (e.g., `Cell Type`).
 
-All stacked bars are normalized to **100% (Fraction = 1.0)**. This allows for immediate visual comparison of proportions, regardless of variations in total cell counts between different samples or slides.
+## Plot Modes & Metrics {#hide-me}
+
+*   **Metrics:** Switch between **Proportions (100% stacked)**, **Raw Cell Counts**, and **Cell Density (Cells / mm²)** when cell area metadata is available.
+*   **Chart Views:** Toggle between **Stacked Bar**, **Heatmap**, and **Box / Strip** views with sorting controls and synced colors from **Color Settings**.
+*   **Linked Spatial Preview:** Highlight selected categories directly on a slide's tissue map to verify where compositional shifts occur spatially.
+
+## Differential Abundance Statistics {#hide-me}
+
+Compare two conditions directly inside the **Differential Abundance** panel to compute **Fisher's Exact Test** odds ratios, optional replicate-level **Mann-Whitney U** tests across biological samples, and **Benjamini-Hochberg FDR** adjusted p-values.

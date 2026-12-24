@@ -1,23 +1,30 @@
 # Multiplex Gene Overlay
 
-The **Multiplex Overlay** tab transforms your spatial transcriptomics data into an interface resembling immunofluorescence (IF) microscopy. It allows you to visualize the spatial overlap of up to 5 specific genes simultaneously.
+The **Multiplex Overlay** tab turns your spatial transcriptomics data into an immunofluorescence (IF)-style viewer, letting you visualize the spatial co-localization of up to 5 genes at once.
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/multiplex" target="_blank">
-    <img src="svk/assets/multiplex.png"
+    <img src="../../assets/multiplex.png"
          alt="multiplex tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-
 !!! warning "Sample Selection Required"
-    Because this view plots physical X/Y coordinates, you **must** select a specific *Sample* from the top dropdown. This prevents cells from different tissues from overlapping on top of one another.
+    Because this view plots physical X/Y coordinates, select a specific **Sample** from the top dropdown so cells from different tissues do not overlap on top of each other.
 
-*   Click **Add Channel** to introduce a new gene overlay. You can assign each gene a distinct primary color (Red, Green, Blue, Magenta, Cyan, Yellow).
-*   When multiple genes are expressed in the same cell, their colors blend additively. For example, if a cell expresses both a Red-assigned gene and a Green-assigned gene, the resulting cell will appear Yellow.
-*   Each channel features an *Intensity Threshold* slider. Adjust this to filter out low-expression background noise, ensuring that only cells with strong signals contribute to the color mapping.
-*   Adjust the global point size slider to make cells larger and more visible, or smaller to distinguish densely packed regions.
-*   You can toggle the visibility of "Background Cells" (cells not expressing any of your selected genes) to clean up the plot.
+## Channels & Visual Controls {#hide-me}
+
+*   **Additive RGB Blending:** Add up to 5 gene channels and assign each a distinct color (including colorblind-friendly palettes). Cells expressing multiple genes blend additively (e.g., Red + Green = Yellow).
+*   **Min / Max Contrast & Auto-Contrast:** Fine-tune each channel's dynamic range to suppress background noise, use **Auto-Contrast** for instant scaling, or **Mute / Solo** individual channels to inspect one marker at a time.
+*   **WebGL2 Canvas & Styling:** Rendered on a GPU-accelerated WebGL2 canvas (`MultiplexCanvas`) for responsive panning and zooming across full samples. Adjust point size, filter to specific clusters, toggle background cells, switch between **Dark** and **Light** canvas modes, download publication-ready PNGs, or **Pin to Report** for the PDF Summary Report.
+
+## Co-Expression & Proximity Analytics {#hide-me}
+
+Use the side analytics panel to quantify what you see on the tissue:
+
+*   **Live Co-Expression Summary:** View single-positive and double/multi-positive cell counts and percentages across your active channels.
+*   **2-Gene Quadrant Scatter:** Compare expression intensity between any two channels to inspect co-expression vs. mutual exclusivity.
+*   **Nearest-Neighbor Proximity:** Measure how closely cells expressing one marker sit relative to cells expressing another.

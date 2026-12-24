@@ -1,42 +1,31 @@
-# Condition Signaling (Causal)
+# Condition & 3D Signalling Hub
 
 <div align="center">
   <a href="https://spatial-vis-kit.vercel.app/conditions-causal" target="_blank">
-    <img src="svk/assets/conditions-causal.png"
+    <img src="../../assets/conditions-causal.png"
          alt="conditions-causal tab screenshot"
-         width="300">
+         width="550">
   </a>
   <br>
   <small><em>Click on the image to try the live demo!</em></small>
 </div>
 
-The **Causal Network** tab combines [LIANA+](https://liana.readthedocs.io/en/stable/tutorials/notebooks/targeted.html) and [Corneto](https://corneto.org/stable/index.html) outputs to map how external signals (Ligands/Receptors) trigger intracellular cascades to regulate Transcription Factors under specific disease or treatment conditions.
+The **Condition & 3D Signalling** view (**Tab 3** of the unified **Cell-Cell Signaling** workspace) combines [LIANA+](https://liana.readthedocs.io/en/stable/tutorials/notebooks/targeted.html), [Corneto](https://corneto.org/stable/index.html) causal signaling networks, and single-cell RNA expression to map how extracellular ligand-receptor signals drive intracellular cascades and downstream Transcription Factors across experimental conditions.
 
-Use the top control bar to define the context of the signaling network:
-1.  Select the condition contrast (e.g., treated vs. untreated).
-2.  Select the cell population providing the Ligands.
-3.  Select the cell population receiving the signal and undergoing intracellular changes.
+## Controls & Condition Comparison {#hide-me}
 
-### Condition-Altered Signals (Top-Left) {#hide-me}
+1.  **Condition Comparison:** Choose a pairwise experimental comparison (e.g., *Inflamed vs. Uninflamed*).
+2.  **Sender → Receiver Pair & L–R Focus:** Filter to a specific Sender and Receiver cell type, and optionally focus on an individual Ligand–Receptor interaction (or inspect all active pairs together).
+3.  **Test vs. Reference Slide / Sample Filters:** Compare condition-wide averages or narrow the **Test** and **Reference** groups to specific slides or samples.
+4.  **Metric Mode:** Switch node coloring between differential **$\log_2$ Fold Change** (`log2FC`) and condition-specific **RNA Expression**.
 
-A dot plot showing Ligand-Receptor pairs that are significantly shifted between your conditions.
+## Three Synchronized Sub-Views {#hide-me}
 
-*   **Red:** Up-regulated in the test condition.
-*   **Blue:** Down-regulated in the test condition.
-*   **Size:** Represents statistical significance.
+*   **3D Signalling Scene:** An interactive Three.js layered cascade arranged from **Sender → Ligand → Receptor → Intracellular Cascade → Transcription Factor**, with animated signal flow particles and 3D camera controls.
+*   **2D Pathway Diagram:** A clean, exportable SVG pathway schematic showing activation vs. inhibition edges across the same signaling layers.
+*   **Multi-Sample Tissue Comparison:** Side-by-side WebGL2 spatial maps comparing **Test** vs. **Reference** samples colored by the selected LIANA+ ligand-receptor spatial score.
 
-### Altered TF Activity (Bottom-Left) {#hide-me}
+## Node RNA Inspector & Report Pinning {#hide-me}
 
-A horizontal bar chart showing which Transcription Factors have statistically significant shifts in activity within the *Receiver Cell*.
-
-### Causal Network (Right) {#hide-me}
-
-An interactive, D3 force-directed graph mapping the prior knowledge pathways linking the active cell-surface Receptors to the affected nuclear Transcription Factors.
-
-*   **Green Nodes:** Receptors
-*   **Grey Nodes:** Intermediate Kinases / Intracellular proteins
-*   **Purple Nodes:** Transcription Factors
-*   **Solid Lines:** Biological Activation
-*   **Dashed Lines:** Biological Inhibition
-
-*You can click and drag nodes to explore the network structure.*
+*   **Node Inspector:** Click any Ligand, Receptor, Kinase/Intermediate, or Transcription Factor node in the 3D scene or 2D diagram to inspect its condition-specific single-cell RNA expression distributions (Test vs. Reference) and jump directly into **Multiplex Overlay** with the pathway genes.
+*   **Pin to Report:** Capture the active 3D scene, 2D pathway schematic, or multi-sample tissue comparison into the **PDF Summary Report**.
